@@ -1,0 +1,36 @@
+# ===== 构建产物 =====
+build/
+*/build/
+app/build/
+.cxx/
+
+# ===== Gradle =====
+.gradle/
+local.properties
+
+# ===== 签名机密（绝对不能提交）=====
+# 一旦泄露，他人可签发与你正式版同签名的仿冒 APK，顶掉所有覆盖安装
+keystore/
+*.jks
+*.keystore
+*.p12
+keystore.properties
+*.pk8
+
+# ===== 分发包与日志 =====
+# dist/ 体积达 GB 级，APK 请走 GitHub Releases 或网盘分发，不要进 git
+dist/
+*.apk
+*.aab
+*.log
+
+# ===== IDE =====
+.idea/
+*.iml
+.kotlin/
+captures/
+.externalNativeBuild/
+
+# ===== 临时 =====
+.tmp_patch/
+.DS_Store

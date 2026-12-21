@@ -1,0 +1,247 @@
+# 音频坊 AudioFang
+
+面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
+链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
+
+当前版本：**v1.5.0**（versionCode 33）
+
+---
+
+## 一、能力矩阵
+
+| 平台 | 输入形式 | 音轨策略 | 登录方式 | 输出目录 |
+|---|---|---|---|---|
+| B站 | 链接 / BV号 / av号 / 分享文字 | 最高质量流（登录后可得 Hi-Res FLAC） | 扫码 API 轮询 | `Download/音频坊/B站/` |
+| 抖音 | 单视频链接 / 合集链接 | MP4 无损抽取音轨（不重编码） | 网页扫码 + CookieManager 自动提取 | `Download/音频坊/抖音/` |
+| YouTube | watch / youtu.be / shorts / live / playlist / RD 混播 | 最佳纯音轨，零转码 | 粘贴浏览器 Cookie | `Download/音频坊/YouTube/` |
+| 本地提取 | 系统文件选择器任选视频文件 | `-c:a copy` 无损抽轨 + 解码校验 | 无需 | `Download/音频坊/提取/` |
+
+界面能力：播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）、任务区**下拉刷新**、
+三平台登录态**状态灯**（进入 App 时后台在线校验）、**从文件导入 Cookie**、**在线更新 yt-dlp 引擎**。
+
+也支持系统级分享接入：在任意 App 里「分享 → 音频坊」即可把链接送进来
+（`AndroidManifest.xml` 中的 `SEND` + `text/plain` intent-filter）。
+
+---
+
+## 二、构建环境要求
+
+- JDK **17**
+- Android SDK：**compileSdk / targetSdk 34**，**minSdk 29**（Android 10 起）
+- Gradle：**8.9**（仓库已带 wrapper，直接 `./gradlew` 即可，无需本机安装 Gradle）
+- AGP 8.2.0，Kotlin 1.9.22
+- 仅需公共仓库：`google()`、`mavenCentral()`、`jitpack.io`
+
+构建命令：
+
+```bash
+./gradlew :app:assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
+```
+
+### ABI 说明（重要）
+
+`app/build.gradle.kts` 中固定了：
+
+```kotlin
+ndk { abiFilters += listOf("arm64-v8a") }
+```
+
+即**只支持 64 位 ARM**。这是刻意取舍：内置了 yt-dlp、FFmpeg、aria2c、QuickJS 等原生库，
+单一 ABI 让安装包控制在 80MB；加上 armeabi-v7a 会膨胀到约 125MB。
+若需兼容 32 位老机型，把 `armeabi-v7a` 加入该列表即可，代码层面无需改动。
+
+### 签名配置（重要）
+
+签名机密**不入库**。在项目根目录创建 `keystore.properties`（已在 `.gitignore` 中排除）：
+
+```properties
+storeFile=keystore/audiofang.jks
+storePassword=<你的密码>
+keyAlias=<你的别名>
+keyPassword=<你的密码>
+```
+
+其中 `storeFile` 相对于**仓库根目录**。生成自有密钥：
+
+```bash
+keytool -genkeypair -keystore keystore/audiofang.jks -alias youralias \
+  -keyalg RSA -keysize 2048 -validity 10950
+```
+
+`app/build.gradle.kts` 的逻辑是：**检测到 `keystore.properties` 就用正式签名，否则自动退回
+debug 签名**。因此协作方缺少密钥也能正常构建调试，不影响工程可用性。
+
+> ⚠️ 签名密钥一旦更换，已安装设备将无法覆盖升级，必须卸载重装（并丢失已保存的 Cookie）。
+> 请务必异地备份 `keystore/audiofang.jks` 与 `keystore.properties`。
+
+---
+
+## 三、模块职责
+
+```
+app/src/main/java/com/audiofang/app/
+├── Engine.kt              JobSpec 密封类（Bili/Douyin/Youtube/Extract）+ 任务队列与取消位
+├── Tasks.kt               Task 数据模型 + TaskStore（按 id upsert，UI 监听刷新）
+├── Prefs.kt               SharedPreferences 封装：各平台 Cookie + 持久化「已下载」记录
+├── DownloadService.kt     前台服务（dataSync），逐条消费队列，外层 runCatching 崩溃护栏
+├── Downloader.kt          通用下载层：Range 分片并行 / 单流回退 / 无损 remux / MediaStore 入库
+├── BiliApi.kt             B站 API：扫码登录、二维码轮询、播放信息、音轨优选
+├── DouyinApi.kt           抖音解析：单视频与合集，Cookie 头规范化，CDN 优先级排序
+├── DouyinDownloader.kt    抖音下载编排（16 连接并行 + 节流 + 冷却）
+├── YoutubeClient.kt       YouTube 引擎（yt-dlp）、格式优选、容器嗅探、纯音轨硬校验
+├── ExtractEngine.kt       本地视频音轨提取（fd 直读 + 缓存回退 + 解码校验）
+├── LoginActivity.kt       B站扫码登录（zxing 生成二维码 + 轮询）
+├── DouyinLoginActivity.kt 抖音扫码登录（WebView + CookieManager 自动提取）
+├── ExtractActivity.kt     本地文件选择入口
+└── MainActivity.kt        主界面：输入分流、通用多选框、状态灯、下拉刷新、Cookie 管理
+```
+
+底层依赖：
+
+```kotlin
+io.github.junkfood02.youtubedl-android:library:0.18.1   // yt-dlp 的 Android 封装
+io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1
+io.github.junkfood02.youtubedl-android:aria2c:0.18.1
+dev.ffmpegkit-maintained:ffmpeg-kit:6.0.4               // 本地提取与 remux
+com.squareup.okhttp3:okhttp:4.12.0
+com.google.zxing:core:3.5.3                              // B站二维码
+```
+
+---
+
+## 四、关键设计决策（踩坑记录，改动前务必先读）
+
+以下结论全部来自真机实测，改错任何一条都会直接导致功能失效。
+
+### 1. 必须开启 `useLegacyPackaging`
+
+```kotlin
+packaging { jniLibs { useLegacyPackaging = true } }
+```
+
+AGP 8 默认 `extractNativeLibs=false`，此时 `.so` 虽打进 APK 但**不会解压成磁盘上的真实文件**。
+而 youtubedl-android 的 `init()` 会用 `File.exists()` 去 `nativeLibraryDir` 找
+`libpython.zip.so`，复制出来执行；找不到就直接抛
+`YoutubeDLException: failed to initialize`。**这是 yt-dlp 引擎能否启动的命门。**
+
+### 2. 解析请求绝不能带 `-f`
+
+yt-dlp 的 `--dump-single-json` 在指定 `-f` 后会把 **`formats` 数组裁剪成只剩选中的那一条**，
+导致代码无法比较 opus 与 m4a，选错格式、扩展名也对不上。
+解析提速应当靠 `--no-check-formats`（跳过逐格式可用性探测）与
+`--extractor-args youtube:skip=translated_subs,auto_captions`（跳过字幕），而不是裁剪格式列表。
+
+### 3. 下载回退路径禁止使用 `/best` 与 `-x`
+
+- `-f bestaudio/best` 中的 `/best` 会在没有纯音轨时**退化成下载整个视频**，必须只用 `bestaudio`
+- `-x` 会触发 ffmpeg 后处理，属于转换，违背「零转换」原则
+
+### 4. 零转换原则与容器命名
+
+YouTube 拿到的就是原始音轨，**不做任何修封装或转码**，直接入库。
+但音乐 App 多按扩展名/容器分类，opus-in-WebM 会被判成视频而不予识别，
+因此对其做一次**无损换容器**（`-c:a copy`，音频字节完全不变）转成 `.opus`(Ogg)。
+另外用文件头魔数嗅探真实容器（`EBML`→webm、`ftyp`→m4a、`OggS`→opus），
+并在入库前用 ffprobe 探测流类型：**含视频画面即判定失败并丢弃**，杜绝"下成视频"。
+
+> 修改 remux 逻辑时务必同步重定向文件引用。曾有 `val out = file!!` 在换容器前锁定引用，
+> 换容器时删掉原文件却仍拿旧引用去入库，表现为「下载 100% 后写入下载目录失败」。
+
+### 5. Cookie 有两种形态，混用必炸
+
+- 存的是 **Netscape 多行文本**（浏览器插件导出格式），供 yt-dlp 的 `--cookies` 使用
+- 但 HTTP 请求头必须是**单行 `k=v; k=v`**
+
+把 Netscape 文本直接塞进 OkHttp 的 header 会抛
+`Unexpected char 0x0a at 27 in Cookie value`（0x0a 即换行）。
+`YoutubeClient.cookieHeader()` 负责把 Netscape 转成合法头，`#HttpOnly_` 前缀行也要正确解析。
+`Downloader` 中所有设置 Cookie 头的位置都做了控制字符过滤兜底。
+
+**Cookie 文件必须写在应用私有目录（`cacheDir`）**。Android 10+ 分区存储禁止应用写共享
+存储根目录，否则 `open failed: EPERM`。
+
+### 6. 去重靠持久化记录，不靠文件名
+
+入库文件名是纯净的「标题.扩展名」，**不含任何 ID**。
+判重主判据是 `Prefs` 里持久化的 `平台:ID` 记录，兼容判据只按 ID 令牌精确匹配历史文件名。
+
+> 绝不用「标题前缀」判重 —— 两个不同视频恰好同名时会被误判为已下载而跳过。
+
+### 7. Kotlin 短字符串模板不支持属性访问
+
+`"$job.bvid"` 只会插值 `$job`（整个 data class 的 toString），后面的 `.bvid` 是**字面文本**。
+曾因此把一整串 `Bili(title=…, pages=[…], chosen=[…])` 写进用户文件名。必须写 `${job.bvid}`。
+
+### 8. 下载任务必须全程用稳定 id
+
+若解析阶段与下载阶段各用一个 id（例如解析用时间戳），`TaskStore` 按 id upsert 会产生
+**两行互不相干的记录**，旧行永远停在「解析中」。每个条目全程只应有一个 id。
+
+### 9. 抖音节流是刻意的，不要当成 bug 删掉
+
+```kotlin
+Thread.sleep(Random.nextLong(1000, 3000))   // 条目间随机间隔
+coolUntil.set(... + 25_000)                 // 解析失败后全局冷却
+```
+
+抖音合集接口按公网 IP 严格限流，去掉节流会让整批请求被拒，反而更慢。
+并行只加在「拿到地址之后」的下载阶段。
+
+### 10. 解析流水线只重叠解析，不重叠下载
+
+`runYoutubeJob` 用单线程池预取后续条目（深度 2），把 yt-dlp 冷启动与解析耗时藏进当前条
+的下载时间里。
+
+> 绝不能同时下两个文件：出口带宽被 YouTube 限速，并发下载只会互相抢速度、让第一个文件
+> 更晚完成，总时长不变。而解析只走几百 KB，几乎不占带宽，藏进下载期是纯赚。
+
+### 11. 尾部阶段必须回报进度
+
+大文件在下完字节后还有合并、换容器、入库等多次全文件读写。若这些阶段不回报进度，
+用户看到的就是「卡在 98%」。所有全文件 I/O 环节都接了进度回调，且下载字节一满即置
+100%，之后按阶段换文案（合并中/封装中/入库中/完成）。
+
+### 12. 崩溃护栏
+
+`DownloadService.runQueue` 用 `runCatching` 包住每个任务，异常转成可见的失败提示
+（并输出完整异常链），而不是让整个 App 闪退。
+
+### 13. `org.json` 的 null 陷阱
+
+Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读成字符串 `"null"`
+而不是回退值。过滤"无视频轨"时必须同时排除 `"none"` 与 `"null"`，
+否则纯音轨会被误判为带画面而全部跳过。
+
+### 14. Gradle Kotlin DSL 中 `java` 被遮蔽
+
+构建脚本里 `java.util.Properties()` 会解析失败（`java` 指向项目的 java 扩展）。
+必须在文件顶部 `import java.util.Properties` 后使用短名。
+
+---
+
+## 五、已知限制
+
+1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
+   YouTube 还会按出口 IP 做风控，被拦截时更换节点通常比更换 Cookie 更有效。
+2. **无应用图标**：`res/` 下尚无 mipmap 图标资源，桌面显示系统默认图标。
+3. **License 待定**：本仓库尚未指定开源许可证，公开前需先确定。
+4. **DRM 内容不支持**：付费/加密内容无法下载，请仅用于自己有权保存的内容。
+
+---
+
+## 六、目录说明
+
+| 路径 | 是否入库 | 说明 |
+|---|---|---|
+| `app/src/main/java/...` | 是 | 全部 Kotlin 源码 |
+| `app/src/main/res/layout` | 是 | 4 个界面布局 |
+| `gradle/wrapper/` | 是 | 固定 Gradle 8.9，保证可复现构建 |
+| `keystore/`、`keystore.properties` | **否** | 签名私钥与口令，泄露即可伪造同签名 APK |
+| `local.properties` | **否** | 本机 SDK 路径 |
+| `build/`、`app/build/` | **否** | 构建产物 |
+| `dist/` | **否** | 历史分发包（GB 级），APK 请走 GitHub Releases |
+
+---
+
+*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第四节。*
