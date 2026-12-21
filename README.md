@@ -7,7 +7,35 @@
 
 ---
 
-## 一、能力矩阵
+## 一、下载安装
+
+预编译安装包发布在 GitHub Releases：
+
+- **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.0-arm64.apk` |
+| 大小 | 83,403,516 字节（约 79.5 MiB） |
+| SHA-256 | `8186461f39899396f5cec288dd4ea8e921d35e17eb0833a14c2524d854f00dca` |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+安装前可校验完整性：
+
+```bash
+sha256sum audiofang-v1.5.0-arm64.apk
+```
+
+> **升级说明**：自 **v1.4.0** 起改用正式签名密钥，v1.4.0 及之后版本可直接覆盖安装、Cookie 与登录态保留；
+> **v1.3.x 及更早版本使用调试密钥签名，首次升级到 v1.4.0+ 必须先卸载旧版**（会丢失已保存的 Cookie）。
+> 换用其他签名密钥构建的版本同样无法覆盖安装。
+
+---
+
+## 二、能力矩阵
 
 | 平台 | 输入形式 | 音轨策略 | 登录方式 | 输出目录 |
 |---|---|---|---|---|
@@ -24,7 +52,7 @@
 
 ---
 
-## 二、构建环境要求
+## 三、构建环境要求
 
 - JDK **17**
 - Android SDK：**compileSdk / targetSdk 34**，**minSdk 29**（Android 10 起）
@@ -77,7 +105,7 @@ debug 签名**。因此协作方缺少密钥也能正常构建调试，不影响
 
 ---
 
-## 三、模块职责
+## 四、模块职责
 
 ```
 app/src/main/java/com/audiofang/app/
@@ -110,7 +138,7 @@ com.google.zxing:core:3.5.3                              // B站二维码
 
 ---
 
-## 四、关键设计决策（踩坑记录，改动前务必先读）
+## 五、关键设计决策（踩坑记录，改动前务必先读）
 
 以下结论全部来自真机实测，改错任何一条都会直接导致功能失效。
 
@@ -220,7 +248,7 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 
 ---
 
-## 五、已知限制
+## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
    YouTube 还会按出口 IP 做风控，被拦截时更换节点通常比更换 Cookie 更有效。
@@ -230,7 +258,7 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 
 ---
 
-## 六、目录说明
+## 七、目录说明
 
 | 路径 | 是否入库 | 说明 |
 |---|---|---|
@@ -244,4 +272,4 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 
 ---
 
-*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第四节。*
+*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第五节。*
