@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        style="@style/Text.AudioFang.Title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="登录 / Cookie 设置"
+        android:textSize="20sp" />
+
+    <TextView
+        style="@style/Text.AudioFang.Caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="每栏尾部的「检测」会联网核对该栏状态；进入本页时也会自动刷新一次。"
+        android:textSize="12sp" />
+
+    <!-- B站 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/Text.AudioFang.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="B站登录"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/biliStatus"
+                style="@style/Text.AudioFang.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="待检测"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnBiliLogin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="登录"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnBiliCheck"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="检测"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="@color/af_divider" />
+
+    <!-- 抖音 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/Text.AudioFang.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="抖音登录"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/dyStatus"
+                style="@style/Text.AudioFang.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="待检测"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnDyLogin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="登录"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnDyCheck"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="检测"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="@color/af_divider" />
+
+    <!-- YouTube -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/Text.AudioFang.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="油管 Cookie"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/ytStatus"
+                style="@style/Text.AudioFang.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="待检测"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnYtCookie"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="Cookie"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnYtCheck"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="检测"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <TextView
+        style="@style/Text.AudioFang.Caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="抖音只走扫码登录，不再提供手动粘贴 Cookie 的入口；扫码拿到的凭证仍然存进同一份配置。"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/btnBack"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="返回" />
+</LinearLayout>

@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.1**（versionCode 34）
+当前版本：**v1.5.2**（versionCode 35）
 
 ---
 
@@ -12,13 +12,28 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
-- **v1.5.1 直链（当前版本）**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
+- **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
+
+### v1.5.2（当前版本，待 CI 发布）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.2-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 用正式密钥构建后由发布资产回填） |
+| SHA-256 | ⚠️ 暂未获取（同上） |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> v1.5.2 是界面改版：首页只留输入框与「在线转换 / 本地转换」+ 任务列表，登录、Cookie、
+> 引擎、主题、版本更新全部移到第二页，底部两个按钮切页；「登录 / Cookie 设置」进入二级页，
+> 每栏尾部带「检测」。解析、下载、入库、Cookie 落盘与节流逻辑一行未动。
 
 > v1.5.1 是界面版本，仅新增应用内深色模式与应用图标，未触碰任何解析 / 下载 / 入库逻辑。
 > 安装包一律由 GitHub Actions 用仓库 Secrets 中的正式密钥构建并发布（见第八节）。
 
-### v1.5.1（当前版本）
+### v1.5.1
 
 | 项目 | 值 |
 |---|---|
@@ -61,14 +76,20 @@ sha256sum audiofang-v1.5.1-arm64.apk
 | 平台 | 输入形式 | 音轨策略 | 登录方式 | 输出目录 |
 |---|---|---|---|---|
 | B站 | 链接 / BV号 / av号 / 分享文字 | 最高质量流（登录后可得 Hi-Res FLAC） | 扫码 API 轮询 | `Download/音频坊/B站/` |
-| 抖音 | 单视频链接 / 合集链接 | MP4 无损抽取音轨（不重编码） | 网页扫码 + CookieManager 自动提取 | `Download/音频坊/抖音/` |
+| 抖音 | 单视频链接 / 合集链接 | MP4 无损抽取音轨（不重编码） | 网页扫码 + CookieManager 自动提取（v1.5.2 起不再支持手动粘贴） | `Download/音频坊/抖音/` |
 | YouTube | watch / youtu.be / shorts / live / playlist / RD 混播 | 最佳纯音轨，零转码 | 粘贴浏览器 Cookie | `Download/音频坊/YouTube/` |
 | 本地提取 | 系统文件选择器任选视频文件 | `-c:a copy` 无损抽轨 + 解码校验 | 无需 | `Download/音频坊/提取/` |
 
-界面能力：播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）、任务区**下拉刷新**、
-三平台登录态**状态灯**（进入 App 时后台在线校验）、**从文件导入 Cookie**、**在线更新 yt-dlp 引擎**、
-**应用内深色模式**（自 v1.5.1 起，首页标题右侧「主题」按钮在 跟随系统 / 浅色 / 深色 三档间循环，
-选择持久化在 `Prefs.themeMode`，切换不影响 Cookie 与已下载记录）。
+界面能力（v1.5.2 起为两页结构，底部「首页 / 设置」切换）：
+
+- **首页**：链接输入框 + 「在线转换」（解析并下载音轨）+ 「本地转换」（抽本地视频音轨）+ 任务列表
+  （**下拉刷新**、**清除已完成/失败**）。
+- **设置页**：「登录 / Cookie 设置」二级页入口、**引擎设置**（尾部「检测」，检测到新版本自动更新）、
+  **主题设置**（跟随系统 / 浅色 / 深色 三档循环，存 `Prefs.themeMode`，切换不影响 Cookie 与已下载记录）、
+  **版本更新**（跳转本仓库 Releases 取最新发行版）。
+- **登录 / Cookie 设置页**：B站登录、抖音登录、油管 Cookie 三栏，每栏显示状态并带尾部「检测」按钮，
+  进入页面自动刷新一次；油管 Cookie 支持粘贴与**从文件导入**。
+- 播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）。
 
 也支持系统级分享接入：在任意 App 里「分享 → 音频坊」即可把链接送进来
 （`AndroidManifest.xml` 中的 `SEND` + `text/plain` intent-filter）。
@@ -146,6 +167,8 @@ app/src/main/java/com/audiofang/app/
 ├── LoginActivity.kt       B站扫码登录（zxing 生成二维码 + 轮询）
 ├── DouyinLoginActivity.kt 抖音扫码登录（WebView + CookieManager 自动提取）
 ├── ExtractActivity.kt     本地文件选择入口
+├── LoginCookieActivity.kt 登录 / Cookie 设置二级页：三栏状态 + 每栏尾部「检测」
+├── StatusText.kt          三平台状态文案的唯一来源（从 MainActivity 搬出，判据不变）
 ├── MainActivity.kt        主界面：输入分流、通用多选框、状态灯、下拉刷新、Cookie 管理、主题切换
 └── UiTheme.kt             深色档位判定 + 代码内动态控件的统一取色入口（见第五节第 15 条）
 ```

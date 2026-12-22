@@ -29,8 +29,15 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var input: EditText
-    private lateinit var loginStatus: TextView
     private lateinit var taskList: LinearLayout
+    private lateinit var pageHome: View
+    private lateinit var pageSettings: View
+    private lateinit var btnTabHome: Button
+    private lateinit var btnTabSettings: Button
+    private lateinit var engineStatus: TextView
+    private lateinit var versionStatus: TextView
+    private var currentPage = 0
+    private var engineBusy = false
     private val listener = { runOnUiThread { renderTasks() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,9 +48,7 @@ class MainActivity : AppCompatActivity() {
         val swipeRefresh = findViewById<androidx.swiperefreshlayout.widget.SwipeRefreshLayout>(R.id.swipeRefresh)
         swipeRefresh.setOnRefreshListener {
             renderTasks()
-            refreshLogin()
-            // 状态刷新是异步的，稍后收起指示器
-            swipeRefresh.postDelayed({ swipeRefresh.isRefreshing = false }, 900)
+            swipeRefresh.postDelayed({ swipeRefresh.isRefreshing = false }, 600)
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -51,10 +56,34 @@ class MainActivity : AppCompatActivity() {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         input = findViewById(R.id.input)
-        loginStatus = findViewById(R.id.loginStatus)
         taskList = findViewById(R.id.taskList)
-        // 应用内深色模式开关：三档循环，切档后 AppCompatDelegate 会重建当前 Activity，
-        // 文案在重建后的 onCreate 里重新取，不需要手动刷新。
+        pageHome = findViewById(R.id.pageHome)
+        pageSettings = findViewById(R.id.pageSettings)
+        btnTabHome = findViewById(R.id.btnTabHome)
+        btnTabSettings = findViewById(R.id.btnTabSettings)
+        engineStatus = findViewById(R.id.engineStatus)
+        versionStatus = findViewById(R.id.versionStatus)
+
+        // 底部两个按钮切页。主题切档会重建 Activity，所以把当前页存进实例状态，
+        // 否则在设置页改完主题会被弹回首页。
+        btnTabHome.setOnClickListener { showPage(0) }
+        btnTabSettings.setOnClickListener { showPage(1) }
+        showPage(savedInstanceState?.getInt(KEY_PAGE, 0) ?: 0)
+
+        findViewById<Button>(R.id.btnStart).setOnClickListener { startFromInput() }
+        findViewById<Button>(R.id.btnExtract).setOnClickListener {
+            startActivity(Intent(this, ExtractActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnClear).setOnClickListener {
+            TaskStore.clearDone()
+            Prefs.clearDoneKeys()
+        }
+
+        // 设置页四行：登录/Cookie 进二级页，引擎检测自动更新，主题三档循环，版本更新跳发布页
+        findViewById<Button>(R.id.btnOpenLoginCookie).setOnClickListener {
+            startActivity(Intent(this, LoginCookieActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnEngineCheck).setOnClickListener { checkEngine() }
         findViewById<Button>(R.id.btnTheme).apply {
             text = UiTheme.label()
             setOnClickListener {
@@ -62,24 +91,8 @@ class MainActivity : AppCompatActivity() {
                 UiTheme.applyToApp()
             }
         }
-        findViewById<Button>(R.id.btnStart).setOnClickListener { startFromInput() }
-        findViewById<Button>(R.id.btnLogin).setOnClickListener { startActivity(Intent(this, LoginActivity::class.java)) }
-        findViewById<Button>(R.id.btnDyLogin).setOnClickListener { startActivity(Intent(this, DouyinLoginActivity::class.java)) }
-        findViewById<Button>(R.id.btnDyCookie).setOnClickListener { showCookieDialog() }
-        findViewById<Button>(R.id.btnUpdateEngine).setOnClickListener {
-            uiScope.launch {
-                Toast.makeText(this@MainActivity, "正在更新 yt-dlp 引擎…", Toast.LENGTH_SHORT).show()
-                val (ok, msg) = withContext(Dispatchers.IO) { YoutubeClient.updateEngine(this@MainActivity) }
-                Toast.makeText(this@MainActivity, if (ok) msg else "更新失败: $msg", Toast.LENGTH_LONG).show()
-                refreshLogin()
-            }
-        }
+        findViewById<Button>(R.id.btnVersionUpdate).setOnClickListener { openLatestRelease() }
 
-        findViewById<Button>(R.id.btnExtract).setOnClickListener { startActivity(Intent(this, ExtractActivity::class.java)) }
-        findViewById<Button>(R.id.btnClear).setOnClickListener {
-            TaskStore.clearDone()
-            Prefs.clearDoneKeys()
-        }
         TaskStore.onUpdate(listener)
         intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
     }
@@ -89,10 +102,15 @@ class MainActivity : AppCompatActivity() {
         intent.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_PAGE, currentPage)
+    }
+
     override fun onResume() {
         super.onResume()
         renderTasks()
-        refreshLogin()
+        refreshSettings()
     }
 
 
@@ -107,7 +125,7 @@ class MainActivity : AppCompatActivity() {
         taskList.removeAllViews()
         if (TaskStore.tasks.isEmpty()) {
             val empty = TextView(this).apply {
-                text = "暂无任务。粘贴B站/抖音/YouTube链接开始下载，或在「提取视频」页选择本地文件。"
+                text = "暂无任务。粘贴b站/抖音/油管视频链接点「在线转换」，或用「本地转换」抽取手机里的视频音轨。"
                 textSize = 13f
                 setPadding(0, 12, 0, 12)
                 UiTheme.body(this)
@@ -137,39 +155,52 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshLogin() {
+    // ---------------- 两页切换与设置页 ----------------
+
+    /** 首页只留「贴链接 + 在线/本地转换 + 任务列表」，登录/Cookie/引擎/主题/版本都在第二页。 */
+    private fun showPage(page: Int) {
+        currentPage = page
+        pageHome.visibility = if (page == 0) View.VISIBLE else View.GONE
+        pageSettings.visibility = if (page == 0) View.GONE else View.VISIBLE
+        val active = ContextCompat.getColor(this, R.color.af_brand)
+        val idle = ContextCompat.getColor(this, R.color.af_text_secondary)
+        btnTabHome.setTextColor(if (page == 0) active else idle)
+        btnTabSettings.setTextColor(if (page == 0) idle else active)
+        btnTabHome.setTypeface(null, if (page == 0) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        btnTabSettings.setTypeface(null, if (page == 0) android.graphics.Typeface.NORMAL else android.graphics.Typeface.BOLD)
+    }
+
+    /** 设置页两行状态：引擎版本与当前版本号，都是本地读取，不联网。 */
+    private fun refreshSettings() {
+        findViewById<Button>(R.id.btnTheme).text = UiTheme.label()
+        engineStatus.text = runCatching { "yt-dlp 引擎 " + YoutubeClient.engineVersion(this) }
+            .getOrDefault("yt-dlp 引擎未就绪，点「检测」重试")
+        versionStatus.text = runCatching {
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            "当前 v" + (pi.versionName ?: "?") + "（versionCode " + pi.longVersionCode + "）"
+        }.getOrDefault("当前版本未知")
+    }
+
+    /** 检测引擎：updateEngine 内部就是「查新版→有就换」，所以检测即更新。 */
+    private fun checkEngine() {
+        if (engineBusy) return
+        engineBusy = true
+        engineStatus.text = "正在检测 yt-dlp 引擎版本……"
         uiScope.launch {
-            val s = withContext(Dispatchers.IO) { statusLines() }
-            loginStatus.text = s
+            val (ok, msg) = withContext(Dispatchers.IO) { YoutubeClient.updateEngine(this@MainActivity) }
+            engineStatus.text = if (ok) msg else "检测失败：" + msg
+            Toast.makeText(this@MainActivity, if (ok) msg else "更新失败: $msg", Toast.LENGTH_LONG).show()
+            engineBusy = false
         }
     }
 
-    private fun statusLines(): String {
-        val lines = mutableListOf<String>()
-        val sd = Prefs.sessdata
-        if (sd.isBlank()) {
-            lines += "B站：未登录（只能下 64/132/192K 档 AAC，点「登录B站」解锁 Hi-Res）"
-        } else when (BiliApi.isLoggedIn()) {
-            true -> {
-                val left = BiliApi.daysLeft(sd)
-                lines += if (left != null && left < 7) "B站：登录有效（约 ${left.toInt().coerceAtLeast(0)} 天内到期，建议重扫）" else "B站：登录有效"
-            }
-            false -> lines += "B站：登录已过期，请点「登录B站」重新扫码"
-            null -> lines += "B站：暂时无法确认，按当前凭证继续"
+    /** 版本更新：跳仓库发布页取最新发行版。没有浏览器时给出可复制的地址。 */
+    private fun openLatestRelease() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(RELEASES_LATEST)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "没有可用的浏览器，请手动打开 $RELEASES_LATEST", Toast.LENGTH_LONG).show()
         }
-        lines += when (YoutubeClient.checkCookie()) {
-            YoutubeClient.CookieState.MISSING -> "YouTube：未配置 Cookie（不配也能用，但易被验证拦截）"
-            YoutubeClient.CookieState.VALID -> "YouTube：Cookie 有效｜引擎 " + YoutubeClient.engineVersion(this) + if (YoutubeClient.isEngineStale(this)) "（偏旧，点「更新引擎」）" else ""
-            YoutubeClient.CookieState.INVALID -> "YouTube：Cookie 已失效，请在 Cookie 设置里重新粘贴"
-            YoutubeClient.CookieState.UNKNOWN -> "YouTube：Cookie 已配置（网络原因无法确认，按现状继续）"
-        }
-        val dy = Prefs.dyCookie
-        lines += when {
-            dy.isBlank() -> "抖音：未配置 Cookie（单视频可用，合集常需要）"
-            Regex("(^|;)\\s*sessionid=").containsMatchIn(dy) -> "抖音：Cookie 已配置（含登录态）"
-            else -> "抖音：Cookie 已配置（未含登录字段，合集可能受限）"
-        }
-        return lines.joinToString("\n")
     }
 
     private fun classify(text: String): String? {
@@ -419,100 +450,9 @@ class MainActivity : AppCompatActivity() {
         input.setText("")
     }
 
-    private fun showCookieDialog() {
-        val dyCount = if (Prefs.dyCookie.isBlank()) 0 else Prefs.dyCookie.split(";").size
-        val ytCount = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
-
-        // YouTube 放最前：抖音已能扫码自动取，这个弹窗主要就是给它用的
-        val boxYt = EditText(this).apply {
-            hint = "粘贴 YouTube Cookie（火狐 Cookie-Editor 导出的 JSON，或 cookies.txt 全文）"
-            minLines = 6
-            maxLines = 12
-            gravity = android.view.Gravity.TOP
-            setText(Prefs.ytCookie)
-            UiTheme.input(this)
-        }
-        // 抖音不回填那一大坨，避免把 YouTube 顶出屏幕；留空表示保持原值
-        val boxDy = EditText(this).apply {
-            hint = "留空即保持不变；仅在需要手动覆盖时填写"
-            minLines = 2
-            maxLines = 5
-            gravity = android.view.Gravity.TOP
-            UiTheme.input(this)
-        }
-        val inner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 12, 48, 12)
-            addView(TextView(this@MainActivity).apply {
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                text = "YouTube Cookie（当前 " + ytCount + " 条）"
-                UiTheme.title(this)
-            })
-            addView(boxYt)
-            addView(TextView(this@MainActivity).apply {
-                setPadding(0, 28, 0, 0)
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                textSize = 13f
-                text = if (dyCount > 0) "抖音 Cookie：已登录 " + dyCount + " 条（扫码自动获取，无需填写）"
-                       else "抖音 Cookie：未配置（回首页点「登录抖音」扫码自动获取）"
-                UiTheme.title(this)
-            })
-            addView(TextView(this@MainActivity).apply {
-                setPadding(0, 6, 0, 0)
-                textSize = 12f
-                text = "仅在需要手动覆盖时才粘贴到下面；留空保存不会清空扫码拿到的 Cookie。"
-                UiTheme.caption(this)
-            })
-            addView(boxDy)
-        }
-        val wrap = android.widget.ScrollView(this).apply { addView(inner) }
-
-        AlertDialog.Builder(this)
-            .setTitle("Cookie 设置")
-            .setView(wrap)
-            .setNeutralButton("从文件导入") { _, _ ->
-                pickCookieFile()
-            }
-            .setPositiveButton("保存") { _, _ ->
-                Prefs.ytCookie = YoutubeClient.sanitizeCookie(boxYt.text.toString())
-                val dyText = boxDy.text.toString().trim()
-                if (dyText.isNotEmpty()) Prefs.dyCookie = DouyinApi.cookieHeader(dyText)
-                val nYt = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
-                val nDy = if (Prefs.dyCookie.isBlank()) 0 else Prefs.dyCookie.split(";").size
-                Toast.makeText(this, "已保存：YouTube " + nYt + " 条，抖音 " + nDy + " 条", Toast.LENGTH_SHORT).show()
-                refreshLogin()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private val pickCookieLauncher = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.GetContent()
-    ) { uri: android.net.Uri? ->
-        uri ?: return@registerForActivityResult
-        try {
-            contentResolver.openInputStream(uri)?.use { ins ->
-                val text = ins.bufferedReader().readText()
-                val sanitized = YoutubeClient.sanitizeCookie(text)
-                val dyOnly = YoutubeClient.sanitizeCookie(text, "douyin")
-                if (sanitized.isNotBlank()) {
-                    if (dyOnly.isNotBlank()) Prefs.dyCookie = dyOnly
-                    Prefs.ytCookie = YoutubeClient.sanitizeCookie(text)
-                    val nDy = if (Prefs.dyCookie.isBlank()) 0 else Prefs.dyCookie.split(";").size
-                    val nYt = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
-                    Toast.makeText(this, "已导入：YouTube " + nYt + " 条，抖音 " + nDy + " 条" + (if (dyOnly.isBlank()) "（文件无抖音域，抖音保持原值）" else ""), Toast.LENGTH_LONG).show()
-                    refreshLogin()
-                } else {
-                    Toast.makeText(this, "文件内容为空或格式无法识别", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "读取文件失败：" + (e.message ?: "未知错误"), Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun pickCookieFile() {
-        pickCookieLauncher.launch("text/*")
+    companion object {
+        private const val KEY_PAGE = "audiofang.page"
+        private const val RELEASES_LATEST =
+            "https://github.com/lxfyyds66-ctrl/audiofang/releases/latest"
     }
 }
-

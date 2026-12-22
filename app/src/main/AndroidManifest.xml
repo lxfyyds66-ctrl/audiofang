@@ -38,6 +38,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".LoginCookieActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".DouyinLoginActivity"
             android:exported="false" />
 
