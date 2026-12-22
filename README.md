@@ -12,12 +12,27 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.1 直链（当前版本）**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
-- **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 
 > v1.5.1 是界面版本，仅新增应用内深色模式与应用图标，未触碰任何解析 / 下载 / 入库逻辑。
-> 安装包一律由 GitHub Actions 用仓库 Secrets 中的正式密钥构建并发布（见第八节），
-> 下方表格为 v1.5.0 的实测数值；v1.5.1 的字节数与 SHA-256 在 CI 发布后回填。
+> 安装包一律由 GitHub Actions 用仓库 Secrets 中的正式密钥构建并发布（见第八节）。
+
+### v1.5.1（当前版本）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.1-arm64.apk` |
+| 大小 | 83,466,444 字节（约 79.6 MiB） |
+| SHA-256 | `bf0371d59ca1545f9d3ce2ac4ad92d1709edba61f3f0073a36c69d41dd43312d` |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> 数值取自发布时 GitHub Releases 资产的元数据（`size` 与 `digest` 字段），
+> 签名证书指纹即官方密钥，CI 在构建与发布两处各校验一次（见第八节）。
+
+### v1.5.0
 
 | 项目 | 值 |
 |---|---|
@@ -31,7 +46,8 @@
 安装前可校验完整性：
 
 ```bash
-sha256sum audiofang-v1.5.0-arm64.apk
+sha256sum audiofang-v1.5.1-arm64.apk
+# 期望：bf0371d59ca1545f9d3ce2ac4ad92d1709edba61f3f0073a36c69d41dd43312d
 ```
 
 > **升级说明**：自 **v1.4.0** 起改用正式签名密钥，v1.4.0 及之后版本可直接覆盖安装、Cookie 与登录态保留；
