@@ -211,7 +211,25 @@ jobs:
 
           # 注意：这里刻意不用 `| head`。在 set -o pipefail 下 head 提前关流会让
           # 上游 git 收到 SIGPIPE 而返回非零，整步失败。条数上限交给 git 自己的 -n。
-          git log --no-merges -n 40 --pretty=tformat:'- %h %s' "$RANGE" > changelog.md
+          #
+          # 条目形状必须是 `- <短哈希> <主题>`（回归测试 T2 锁定了这个形状），
+          # 提交正文另起行并缩进 4 空格跟在条目下面：
+          # 既能把每条改动讲细，又不会让正文里自带的 `- ` 顶格行污染条目计数（T3）。
+          # 用 NUL 分隔字段，正文里的换行和引号都不会把字段切错。
+          : > changelog.md
+          git log --no-merges -n 40 --pretty=tformat:'%h%x00%s%x00%b%x00' "$RANGE" |
+          while IFS= read -r -d '' h && IFS= read -r -d '' subj && IFS= read -r -d '' body; do
+            # git 会在每条记录后插一个换行，它会落进本条的第一个字段（实测 od -c 确认），
+            # 于是哈希变成 "\ned2d01b" 并凭空多出一行裸 `- `，把条目计数搞坏。
+            # 短哈希只可能是十六进制，按字符集过滤即可，不用 tr 起子进程。
+            h="${h//[!0-9a-f]/}"
+            [ -n "$h" ] || continue
+            printf -- '- %s %s\n' "$h" "$subj" >> changelog.md
+            if [ -n "${body//[[:space:]]/}" ]; then
+              printf '%s\n' "$body" |
+                sed -e '/^[[:space:]]*$/d' -e 's/^/    /' >> changelog.md
+            fi
+          done
 
           if [ ! -s changelog.md ]; then
             printf -- '- 本次无新增提交\n' > changelog.md
