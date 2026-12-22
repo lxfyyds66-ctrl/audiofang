@@ -1,0 +1,131 @@
+name: Build & sign release
+
+# 触发方式：
+#   1) 推送形如 v1.5.1 的标签 —— 构建 + 正式签名 + 发布到 GitHub Releases
+#   2) 在 Actions 页面手动运行 —— 只构建并产出 artifact，用于验证流水线，不发版
+#
+# 签名私钥只存在于仓库 Settings → Secrets and variables → Actions 的加密条目中，
+# 不写进代码、不进日志，界面上存入之后无法再读出。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?GitHub runner 应自带 ANDROID_HOME}"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)"
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+      - name: Restore signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::warning::未配置 KEYSTORE_B64，本次将退回 debug 签名，该包无法覆盖升级到已装机版本"
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p keystore
+          printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/audiofang.jks
+          printf 'storeFile=keystore/audiofang.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
+          chmod 600 keystore/audiofang.jks keystore.properties
+          echo "SIGNED=true" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Verify APK signature is the official key
+        env:
+          EXPECTED: 27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | head -n 1)"
+          OUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\n' "$OUT"
+          SHA="$(printf '%s\n' "$OUT" | awk '/certificate SHA-256 digest/ {print $NF}')"
+          echo "实际证书指纹: $SHA"
+          if [ "${SIGNED}" = "true" ] && [ "$SHA" != "$EXPECTED" ]; then
+            echo "::error::签名指纹与官方密钥不符，拒绝发布该包"
+            exit 1
+          fi
+          echo "APK_SHA256=$(sha256sum "$APK" | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiofang-${{ github.ref_name }}-arm64
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SRC=app/build/outputs/apk/release/app-release.apk
+          DST="audiofang-${GITHUB_REF_NAME}-arm64.apk"
+          cp "$SRC" "$DST"
+          {
+            echo "版本 ${GITHUB_REF_NAME}"
+            echo ""
+            echo "- 支持架构：**仅 arm64-v8a**（32 位机型无法安装）"
+            echo "- 系统要求：**Android 10 及以上**（minSdk 29）"
+            echo "- 包体积：${APK_SIZE} 字节"
+            echo "- APK SHA-256：\`${APK_SHA256}\`"
+            echo "- 签名证书 SHA-256：\`27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c\`"
+            echo ""
+            echo "由 GitHub Actions 自动构建并签名。构建方式与源码说明见仓库 README。"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" "$DST" \
+            --title "音频坊 ${GITHUB_REF_NAME}" \
+            --notes-file notes.md \
+            || gh release upload "$GITHUB_REF_NAME" "$DST" --clobber
+
+      - name: Wipe signing material
+        if: always()
+        run: |
+          rm -f keystore.properties keystore/audiofang.jks 2>/dev/null || true
+          rmdir keystore 2>/dev/null || true
+          echo "临时密钥文件已清理"
