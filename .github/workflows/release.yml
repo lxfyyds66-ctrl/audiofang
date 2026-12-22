@@ -147,6 +147,13 @@ jobs:
       contents: write
 
     steps:
+      # 需要完整历史与其它标签才能算出"上一个版本到本版"的提交清单
+      - name: Checkout history for changelog
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Download built APK
         uses: actions/download-artifact@v4
         with:
@@ -174,6 +181,44 @@ jobs:
             exit 1
           fi
 
+      - name: Generate changelog
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+
+          # 按"祖先关系"取最近的上一个标签，而不是按标签创建时间排序：
+          # 提交可能在同一秒内产生，creatordate 会打平导致选错区间（实测出现过非确定结果）。
+          # git describe 从父提交回溯最近的可达标签，结果只取决于提交图，稳定可复现。
+          PREV=""
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          fi
+          # 标签指向根提交（无父提交）时上面的写法会失败，退回祖先标签列表
+          if [ -z "$PREV" ]; then
+            for t in $(git tag --merged "${TAG}^{commit}" --sort=version:refname 2>/dev/null); do
+              [ "$t" = "$TAG" ] && continue
+              PREV="$t"
+            done
+          fi
+
+          if [ -n "$PREV" ]; then
+            RANGE="${PREV}..${TAG}"
+            echo "变更区间: ${RANGE}"
+          else
+            RANGE="${TAG}"
+            echo "::notice::未找到上一个标签，本次变更清单退化为全部历史"
+          fi
+
+          # 注意：这里刻意不用 `| head`。在 set -o pipefail 下 head 提前关流会让
+          # 上游 git 收到 SIGPIPE 而返回非零，整步失败。条数上限交给 git 自己的 -n。
+          git log --no-merges -n 40 --pretty=tformat:'- %h %s' "$RANGE" > changelog.md
+
+          if [ ! -s changelog.md ]; then
+            printf -- '- 本次无新增提交\n' > changelog.md
+          fi
+
+          echo "生成条目数: $(wc -l < changelog.md)"
+
       - name: Publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -187,6 +232,14 @@ jobs:
           test -n "$APK"
           {
             echo "版本 ${GITHUB_REF_NAME}"
+            echo ""
+            echo "## 更新内容"
+            echo ""
+            if [ -s changelog.md ]; then
+              cat changelog.md
+            else
+              echo "- （未能生成变更清单）"
+            fi
             echo ""
             echo "- 支持架构：**仅 arm64-v8a**（32 位机型无法安装）"
             echo "- 系统要求：**Android 10 及以上**（minSdk 29）"

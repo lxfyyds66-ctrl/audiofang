@@ -34,3 +34,7 @@ captures/
 # ===== 临时 =====
 .tmp_patch/
 .DS_Store
+
+# ===== Python =====
+__pycache__/
+*.pyc
