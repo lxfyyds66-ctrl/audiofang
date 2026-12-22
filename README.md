@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.3**（versionCode 36）
+当前版本：**v1.5.4**（versionCode 37）
 
 ---
 
@@ -12,18 +12,33 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
-- **v1.5.3 直链（当前版本）**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.3/audiofang-v1.5.3-arm64.apk>
+- **v1.5.3 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.3/audiofang-v1.5.3-arm64.apk>
 - **v1.5.2 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.2/audiofang-v1.5.2-arm64.apk>
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.3（当前版本，待 CI 发布）
+### v1.5.4（当前版本，待 CI 发布）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.4-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（修复播放闪退，需 CI 发布后回填） |
+| SHA-256 | ⚠️ 暂未获取（同上） |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> v1.5.4 是缺陷修复版：v1.5.3 的 `AudioPlayerService` 漏了 Media3 要求的
+> `androidx.media3.session.MediaSessionService` intent-filter，`SessionToken` 解析不到服务
+> 会同步抛异常，表现为**点播放即闪退**。本版补上该声明，并把连接路径包成可见提示。
+
+### v1.5.3
 
 | 项目 | 值 |
 |---|---|
 | 文件名 | `audiofang-v1.5.3-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（CI 发布后回填；本地构建实测 89,645,900 字节，正式签名后可能略有出入） |
-| SHA-256 | ⚠️ 暂未获取（同上） |
+| 大小 | 89,645,900 字节（约 85.5 MiB） |
+| SHA-256 | `dbc1fb977e5b443f081aae5a5b53ab855a41b058fa42d582a155a5d1d7954784` |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
@@ -339,6 +354,19 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 
 
 ---
+
+### 17. Media3 的服务必须声明 MediaSessionService 的 intent-filter
+
+`SessionToken(context, ComponentName(...))` 不是拿组件名直连，而是用
+`PackageManager.queryIntentServices` 按 action `androidx.media3.session.MediaSessionService`
+去查服务（反编译 media3-session 1.4.1 的字节码可看到该调用与报错常量）。
+服务没声明这个 intent-filter 时查询结果为空，构造函数**同步抛 IllegalArgumentException**，
+报 "Manifest doesn't declare one of either MediaSessionService, MediaLibraryService,
+MediaBrowserService or MediaBrowserServiceCompat"。
+
+v1.5.3 就是这么崩的：编译、安装、列表显示全正常，**一点播放就闪退**。
+所以这条已钉进 `tools/test_player_manifest.py`（清单、权限、FileProvider authority、
+LayoutManager、media3 版本线一起守住）。
 
 ### 16. 播放与更新这三处最容易静默失效
 
