@@ -37,6 +37,9 @@ class DouyinLoginActivity : AppCompatActivity() {
         webView = findViewById(R.id.webView)
         status = findViewById(R.id.loginStatus)
         btnExtract = findViewById(R.id.btnExtract)
+        // 未加载出内容时 WebView 默认是纯白，深色模式会先白闪一下；垫成窗口底色。
+        // 抖音网页自己的配色不去动（forceDark 会把登录弹窗画花）。
+        webView.setBackgroundColor(UiTheme.window(this))
 
         findViewById<Button>(R.id.btnReload).setOnClickListener { webView.reload() }
         findViewById<Button>(R.id.btnClear).setOnClickListener {

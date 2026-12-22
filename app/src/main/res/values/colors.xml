@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 品牌色（深浅两套共用） -->
+    <color name="af_brand">#FF2B53C9</color>
+    <color name="af_accent">#FF12B5A5</color>
+
+    <!-- 浅色模式 -->
+    <color name="af_window">#FFF5F7FB</color>
+    <color name="af_surface">#FFFFFFFF</color>
+    <color name="af_text_title">#FF16202E</color>
+    <color name="af_text_body">#FF2C3644</color>
+    <color name="af_text_secondary">#FF5B6675</color>
+    <!-- 提示文字：原 #8A94A3 对浅底只有 2.86:1，看不清；压深到 4.68:1，过 WCAG AA -->
+    <color name="af_text_hint">#FF657080</color>
+    <color name="af_divider">#26000000</color>
+</resources>

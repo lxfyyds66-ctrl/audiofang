@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      深色模式配色。文字一律不用纯白：纯白在暗底上会有眩光，长时间读状态行很难受。
+      正文 #E6EBF2 对 #10151C 背景对比度约 14:1，次要文字也保持在 7:1 以上，
+      保证深色下的可读性与浅色模式同级。
+    -->
+    <color name="af_window">#FF10151C</color>
+    <color name="af_surface">#FF171E27</color>
+    <color name="af_text_title">#FFF3F6FB</color>
+    <color name="af_text_body">#FFE6EBF2</color>
+    <color name="af_text_secondary">#FFB4BECC</color>
+    <color name="af_text_hint">#FF7F8996</color>
+    <color name="af_divider">#33FFFFFF</color>
+</resources>

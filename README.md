@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.0**（versionCode 33）
+当前版本：**v1.5.1**（versionCode 34）
 
 ---
 
@@ -13,6 +13,11 @@
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
+- **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
+
+> v1.5.1 是界面版本，仅新增应用内深色模式与应用图标，未触碰任何解析 / 下载 / 入库逻辑。
+> 安装包一律由 GitHub Actions 用仓库 Secrets 中的正式密钥构建并发布（见第八节），
+> 下方表格为 v1.5.0 的实测数值；v1.5.1 的字节数与 SHA-256 在 CI 发布后回填。
 
 | 项目 | 值 |
 |---|---|
@@ -45,7 +50,9 @@ sha256sum audiofang-v1.5.0-arm64.apk
 | 本地提取 | 系统文件选择器任选视频文件 | `-c:a copy` 无损抽轨 + 解码校验 | 无需 | `Download/音频坊/提取/` |
 
 界面能力：播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）、任务区**下拉刷新**、
-三平台登录态**状态灯**（进入 App 时后台在线校验）、**从文件导入 Cookie**、**在线更新 yt-dlp 引擎**。
+三平台登录态**状态灯**（进入 App 时后台在线校验）、**从文件导入 Cookie**、**在线更新 yt-dlp 引擎**、
+**应用内深色模式**（自 v1.5.1 起，首页标题右侧「主题」按钮在 跟随系统 / 浅色 / 深色 三档间循环，
+选择持久化在 `Prefs.themeMode`，切换不影响 Cookie 与已下载记录）。
 
 也支持系统级分享接入：在任意 App 里「分享 → 音频坊」即可把链接送进来
 （`AndroidManifest.xml` 中的 `SEND` + `text/plain` intent-filter）。
@@ -111,7 +118,8 @@ debug 签名**。因此协作方缺少密钥也能正常构建调试，不影响
 app/src/main/java/com/audiofang/app/
 ├── Engine.kt              JobSpec 密封类（Bili/Douyin/Youtube/Extract）+ 任务队列与取消位
 ├── Tasks.kt               Task 数据模型 + TaskStore（按 id upsert，UI 监听刷新）
-├── Prefs.kt               SharedPreferences 封装：各平台 Cookie + 持久化「已下载」记录
+├── AudioFangApp.kt        Application：冷启动先定夜间档位，避免深色下白闪一帧
+├── Prefs.kt               SharedPreferences 封装：各平台 Cookie + 持久化「已下载」记录 + 主题档位
 ├── DownloadService.kt     前台服务（dataSync），逐条消费队列，外层 runCatching 崩溃护栏
 ├── Downloader.kt          通用下载层：Range 分片并行 / 单流回退 / 无损 remux / MediaStore 入库
 ├── BiliApi.kt             B站 API：扫码登录、二维码轮询、播放信息、音轨优选
@@ -122,7 +130,8 @@ app/src/main/java/com/audiofang/app/
 ├── LoginActivity.kt       B站扫码登录（zxing 生成二维码 + 轮询）
 ├── DouyinLoginActivity.kt 抖音扫码登录（WebView + CookieManager 自动提取）
 ├── ExtractActivity.kt     本地文件选择入口
-└── MainActivity.kt        主界面：输入分流、通用多选框、状态灯、下拉刷新、Cookie 管理
+├── MainActivity.kt        主界面：输入分流、通用多选框、状态灯、下拉刷新、Cookie 管理、主题切换
+└── UiTheme.kt             深色档位判定 + 代码内动态控件的统一取色入口（见第五节第 15 条）
 ```
 
 底层依赖：
@@ -246,16 +255,31 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 构建脚本里 `java.util.Properties()` 会解析失败（`java` 指向项目的 java 扩展）。
 必须在文件顶部 `import java.util.Properties` 后使用短名。
 
+### 15. 深色模式的文字色必须由资源限定符供给，不能依赖控件默认值
+
+深浅两套颜色住在 `values/colors.xml` 与 `values-night/colors.xml`（同名资源），主题
+`Theme.AudioFang` 继承 `Theme.AppCompat.DayNight.NoActionBar`，切档靠 `AppCompatDelegate.setDefaultNightMode()`。
+
+> 坑在于：`renderTasks()` 里的任务行 TextView 是**代码里 new 出来的**，吃不到布局 XML 的 style，
+> 框架默认文字色在深色背景上会发灰甚至发黑，状态行直接看不清。凡代码里现造 TextView / EditText / 分隔线，
+> 必须显式走 `UiTheme.body()` / `input()` / `divider()` 取色。同理，`0x22000000` 这种黑色半透明分隔线
+> 在深色底上等于隐形，已改为 `@color/af_divider`（深色下自动翻成白色半透明）。
+
+另有两处刻意不跟随深色：B站登录二维码**必须保持深点白底**（反色扫不出来），只垫白色圆角卡片；
+抖音登录 WebView **不开 `forceDark`**（会把抖音自己的扫码弹窗画花），只把未加载时的底色对齐主题。
+
+
 ---
 
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
    YouTube 还会按出口 IP 做风控，被拦截时更换节点通常比更换 Cookie 更有效。
-2. **无应用图标**：`res/` 下尚无 mipmap 图标资源，桌面显示系统默认图标。
-3. **DRM 内容不支持**：付费/加密内容无法下载，请仅用于自己有权保存的内容。
+2. **DRM 内容不支持**：付费/加密内容无法下载，请仅用于自己有权保存的内容。
+3. **仅支持 64 位**：固定 `arm64-v8a`，32 位机型无法安装（刻意取舍，见第三节）。
 
-> 开源许可证已确定为 **GPL-3.0-or-later**（不再是待办项），详见第九节。
+> 开源许可证为 **GPL-3.0-or-later**，`LICENSE` 是 FSF 官方原文，详见第九节。
+> 自 v1.5.1 起已提供应用图标（自适应图标 + monochrome 层 + 五档密度位图兜底）。
 
 ---
 
@@ -265,6 +289,10 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 |---|---|---|
 | `app/src/main/java/...` | 是 | 全部 Kotlin 源码 |
 | `app/src/main/res/layout` | 是 | 4 个界面布局 |
+| `app/src/main/res/values`、`values-night` | 是 | 主题、文字样式与深浅两套配色（**深色模式的核心**） |
+| `app/src/main/res/drawable` | 是 | 图标图层矢量（背景渐变 / 波形前景 / monochrome） |
+| `app/src/main/res/mipmap-*` | 是 | 自适应图标装配 + 五档密度位图兜底 |
+| `tools/` | 是 | 图标生成与预览脚本，改波形后可复现 |
 | `gradle/wrapper/` | 是 | 固定 Gradle 8.9，保证可复现构建 |
 | `keystore/`、`keystore.properties` | **否** | 签名私钥与口令，泄露即可伪造同签名 APK |
 | `local.properties` | **否** | 本机 SDK 路径 |

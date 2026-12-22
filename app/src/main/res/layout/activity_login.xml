@@ -7,14 +7,15 @@
     android:padding="24dp">
 
     <TextView
+        style="@style/Text.AudioFang.Title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="B站扫码登录"
-        android:textSize="20sp"
-        android:textStyle="bold" />
+        android:textSize="20sp" />
 
     <TextView
-        android:layout_width="wrap_content"
+        style="@style/Text.AudioFang.Body"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:text="方法一：B站App「扫一扫」直接扫下面这张码\n方法二：B站App扫码页点「相册」，选择刚保存的二维码图片"
@@ -25,13 +26,17 @@
         android:layout_width="320dp"
         android:layout_height="320dp"
         android:layout_marginTop="16dp"
-        android:contentDescription="登录二维码" />
+        android:background="@android:color/white"
+        android:contentDescription="登录二维码"
+        android:padding="8dp" />
 
     <TextView
         android:id="@+id/loginStatus"
-        android:layout_width="wrap_content"
+        style="@style/Text.AudioFang.Caption"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
+        android:gravity="center_horizontal"
         android:textSize="13sp" />
 
     <Button

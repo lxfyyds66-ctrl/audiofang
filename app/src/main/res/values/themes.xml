@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      DayNight：跟随系统深色是底座，应用内手动切换由 AppCompatDelegate 覆盖。
+      文字色全部指向 af_text_*（values / values-night 各一套），主题里再兜底给
+      框架控件（对话框、列表项、输入框），避免深色下出现"深字压深底"。
+    -->
+    <style name="Theme.AudioFang" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/af_brand</item>
+        <item name="colorPrimaryDark">@color/af_window</item>
+        <item name="colorAccent">@color/af_accent</item>
+        <item name="colorControlActivated">@color/af_brand</item>
+
+        <item name="android:windowBackground">@color/af_window</item>
+        <item name="android:colorBackground">@color/af_window</item>
+        <item name="android:statusBarColor">@color/af_window</item>
+        <item name="android:navigationBarColor">@color/af_window</item>
+        <item name="android:windowLightStatusBar">@bool/af_light_status_bar</item>
+
+        <item name="android:textColorPrimary">@color/af_text_title</item>
+        <item name="android:textColorSecondary">@color/af_text_secondary</item>
+        <item name="android:textColorTertiary">@color/af_text_secondary</item>
+        <item name="android:textColorHint">@color/af_text_hint</item>
+        <item name="android:textColorLink">@color/af_brand</item>
+    </style>
+
+    <!-- 布局里的文字统一走这几个样式，深浅两套自动切换 -->
+    <style name="Text.AudioFang.Title" parent="">
+        <item name="android:textColor">@color/af_text_title</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Text.AudioFang.Body" parent="">
+        <item name="android:textColor">@color/af_text_body</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+    </style>
+
+    <style name="Text.AudioFang.Caption" parent="">
+        <item name="android:textColor">@color/af_text_secondary</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+
+    <style name="Text.AudioFang.Input" parent="">
+        <item name="android:textColor">@color/af_text_body</item>
+        <item name="android:textColorHint">@color/af_text_hint</item>
+        <item name="android:backgroundTint">@color/af_brand</item>
+    </style>
+</resources>

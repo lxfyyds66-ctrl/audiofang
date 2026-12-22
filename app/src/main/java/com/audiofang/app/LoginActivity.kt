@@ -29,6 +29,12 @@ class LoginActivity : AppCompatActivity() {
         setContentView(R.layout.activity_login)
         qrImage = findViewById(R.id.qrImage)
         status = findViewById(R.id.loginStatus)
+        // 二维码位图本身必须是「深点 + 白底」才能被扫出来，深色模式也不能反色。
+        // 这里给它垫一块不透明白底圆角卡片，避免暗色页面上出现刺眼的裸白方块。
+        qrImage.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 12f * resources.displayMetrics.density
+            setColor(0xFFFFFFFF.toInt())
+        }
         findViewById<Button>(R.id.btnRegen).setOnClickListener { startLogin() }
         startLogin()
     }

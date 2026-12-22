@@ -72,6 +72,7 @@ class ExtractActivity : AppCompatActivity() {
                 text = "选择手机里的视频文件（支持多选），无损抽取全部音轨。\n输出到 下载/音频坊/提取/，已提取过的自动跳过。"
                 textSize = 13f
                 setPadding(0, 12, 0, 12)
+                UiTheme.body(this)
             }
             taskList.addView(empty)
             return
@@ -85,13 +86,14 @@ class ExtractActivity : AppCompatActivity() {
                         (if (t.detail.isNotBlank()) "\n${t.detail}" else "")
                 textSize = 13f
                 setPadding(0, 12, 0, 12)
+                UiTheme.body(this)
             }
             taskList.addView(
                 row,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
             taskList.addView(View(this).apply {
-                setBackgroundColor(0x22000000)
+                setBackgroundColor(UiTheme.divider(context))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
             })
         }

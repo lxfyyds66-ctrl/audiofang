@@ -6,13 +6,14 @@
     android:padding="8dp">
 
     <TextView
+        style="@style/Text.AudioFang.Title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="抖音登录"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        android:textSize="16sp" />
 
     <TextView
+        style="@style/Text.AudioFang.Caption"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="点网页右上角「登录」，用抖音 App 扫码；成功后自动保存"
@@ -27,6 +28,7 @@
 
     <TextView
         android:id="@+id/loginStatus"
+        style="@style/Text.AudioFang.Caption"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"

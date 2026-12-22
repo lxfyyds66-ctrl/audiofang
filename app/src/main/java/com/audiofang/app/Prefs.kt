@@ -20,6 +20,14 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getString("buvid", "") ?: "" else ""
         set(v) { sp.edit().putString("buvid", v).apply() }
 
+    /**
+     * 深色模式档位：0 跟随系统 / 1 强制浅色 / 2 强制深色（常量见 UiTheme）。
+     * 只是界面偏好，与 Cookie、已下载记录互不影响，切档不会丢任何数据。
+     */
+    var themeMode: Int
+        get() = if (::sp.isInitialized) sp.getInt("themeMode", 0) else 0
+        set(v) { sp.edit().putInt("themeMode", v).apply() }
+
     var dyCookie: String
         get() = if (::sp.isInitialized) sp.getString("dyCookie", "") ?: "" else ""
         set(v) { sp.edit().putString("dyCookie", v).apply() }

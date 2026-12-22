@@ -53,6 +53,15 @@ class MainActivity : AppCompatActivity() {
         input = findViewById(R.id.input)
         loginStatus = findViewById(R.id.loginStatus)
         taskList = findViewById(R.id.taskList)
+        // 应用内深色模式开关：三档循环，切档后 AppCompatDelegate 会重建当前 Activity，
+        // 文案在重建后的 onCreate 里重新取，不需要手动刷新。
+        findViewById<Button>(R.id.btnTheme).apply {
+            text = UiTheme.label()
+            setOnClickListener {
+                Prefs.themeMode = UiTheme.next()
+                UiTheme.applyToApp()
+            }
+        }
         findViewById<Button>(R.id.btnStart).setOnClickListener { startFromInput() }
         findViewById<Button>(R.id.btnLogin).setOnClickListener { startActivity(Intent(this, LoginActivity::class.java)) }
         findViewById<Button>(R.id.btnDyLogin).setOnClickListener { startActivity(Intent(this, DouyinLoginActivity::class.java)) }
@@ -101,6 +110,7 @@ class MainActivity : AppCompatActivity() {
                 text = "暂无任务。粘贴B站/抖音/YouTube链接开始下载，或在「提取视频」页选择本地文件。"
                 textSize = 13f
                 setPadding(0, 12, 0, 12)
+                UiTheme.body(this)
             }
             taskList.addView(empty)
             return
@@ -114,13 +124,14 @@ class MainActivity : AppCompatActivity() {
                         (if (t.detail.isNotBlank()) "\n" + t.detail else "")
                 textSize = 13f
                 setPadding(0, 12, 0, 12)
+                UiTheme.body(this)
             }
             taskList.addView(
                 row,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
             taskList.addView(View(this).apply {
-                setBackgroundColor(0x22000000)
+                setBackgroundColor(UiTheme.divider(context))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
             })
         }
@@ -217,11 +228,21 @@ class MainActivity : AppCompatActivity() {
             setPadding((16 * density).toInt(), (14 * density).toInt(),
                        (16 * density).toInt(), (10 * density).toInt())
             textSize = 14f
+            UiTheme.title(this)
         }
         val list = ListView(this).apply {
             choiceMode = ListView.CHOICE_MODE_MULTIPLE
-            adapter = ArrayAdapter(this@MainActivity,
-                android.R.layout.simple_list_item_multiple_choice, items)
+            // 系统布局 simple_list_item_multiple_choice 的文字色不跟随应用主题，
+            // 深色档下会发灰看不清，这里逐项覆写成应用自己的正文色。
+            adapter = object : ArrayAdapter<String>(
+                this@MainActivity, android.R.layout.simple_list_item_multiple_choice, items
+            ) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = super.getView(position, convertView, parent)
+                    (v as? android.widget.TextView)?.let { UiTheme.body(it) }
+                    return v
+                }
+            }
         }
 
         fun refreshHeader() {
@@ -344,7 +365,7 @@ class MainActivity : AppCompatActivity() {
 
         // 自动判定：能读到列表就弹勾选，读不到就直接当单视频下载，不再让用户选
         uiScope.launch {
-            val probing = android.app.AlertDialog.Builder(this@MainActivity)
+            val probing = AlertDialog.Builder(this@MainActivity)
                 .setTitle("识别链接类型...")
                 .setMessage("正在判断这是单视频还是播放列表")
                 .setCancelable(false)
@@ -375,7 +396,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun expandAndChooseYoutube(url: String) {
         uiScope.launch {
-            val d = android.app.AlertDialog.Builder(this@MainActivity)
+            val d = AlertDialog.Builder(this@MainActivity)
                 .setTitle("读取播放列表...").setCancelable(false).create()
             d.show()
             val pl = withContext(Dispatchers.IO) { YoutubeClient.getPlaylistInfo(this@MainActivity, url) }
@@ -409,6 +430,7 @@ class MainActivity : AppCompatActivity() {
             maxLines = 12
             gravity = android.view.Gravity.TOP
             setText(Prefs.ytCookie)
+            UiTheme.input(this)
         }
         // 抖音不回填那一大坨，避免把 YouTube 顶出屏幕；留空表示保持原值
         val boxDy = EditText(this).apply {
@@ -416,6 +438,7 @@ class MainActivity : AppCompatActivity() {
             minLines = 2
             maxLines = 5
             gravity = android.view.Gravity.TOP
+            UiTheme.input(this)
         }
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -423,6 +446,7 @@ class MainActivity : AppCompatActivity() {
             addView(TextView(this@MainActivity).apply {
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 text = "YouTube Cookie（当前 " + ytCount + " 条）"
+                UiTheme.title(this)
             })
             addView(boxYt)
             addView(TextView(this@MainActivity).apply {
@@ -431,11 +455,13 @@ class MainActivity : AppCompatActivity() {
                 textSize = 13f
                 text = if (dyCount > 0) "抖音 Cookie：已登录 " + dyCount + " 条（扫码自动获取，无需填写）"
                        else "抖音 Cookie：未配置（回首页点「登录抖音」扫码自动获取）"
+                UiTheme.title(this)
             })
             addView(TextView(this@MainActivity).apply {
                 setPadding(0, 6, 0, 0)
                 textSize = 12f
                 text = "仅在需要手动覆盖时才粘贴到下面；留空保存不会清空扫码拿到的 Cookie。"
+                UiTheme.caption(this)
             })
             addView(boxDy)
         }

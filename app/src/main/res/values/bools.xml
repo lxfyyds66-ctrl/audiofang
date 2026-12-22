@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 浅色背景要把状态栏图标染成深色，深色背景反过来。放在 bool 里避免整份主题复制两遍。 -->
+    <bool name="af_light_status_bar">true</bool>
+</resources>

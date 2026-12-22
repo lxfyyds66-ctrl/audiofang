@@ -6,13 +6,14 @@
     android:padding="16dp">
 
     <TextView
+        style="@style/Text.AudioFang.Title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="提取本地视频音轨"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:textSize="22sp" />
 
     <TextView
+        style="@style/Text.AudioFang.Body"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
