@@ -14,8 +14,8 @@ android {
         applicationId = "com.audiofang.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 35
-        versionName = "1.5.2"
+        versionCode = 36
+        versionName = "1.5.3"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -74,6 +74,10 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // 播放页：MediaSessionService + ExoPlayer。1.4.1 的 minCompileSdk=34，
+    // 与本工程 compileSdk 34 / AGP 8.2.0 匹配；1.5.x 起要求 compileSdk 35，不能升。
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

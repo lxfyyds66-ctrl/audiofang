@@ -32,12 +32,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var taskList: LinearLayout
     private lateinit var pageHome: View
     private lateinit var pageSettings: View
+    private lateinit var pagePlayer: View
     private lateinit var btnTabHome: Button
+    private lateinit var btnTabPlayer: Button
     private lateinit var btnTabSettings: Button
+    private var playerPage: PlayerPage? = null
     private lateinit var engineStatus: TextView
     private lateinit var versionStatus: TextView
     private var currentPage = 0
     private var engineBusy = false
+    private var checking = false
+    private var downloading = false
+    @Volatile private var downloadPct = 0
+    private var latestInfo: UpdateManager.Info? = null
+    private var readyApk: java.io.File? = null
+    private val versionHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val listener = { runOnUiThread { renderTasks() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,15 +68,18 @@ class MainActivity : AppCompatActivity() {
         taskList = findViewById(R.id.taskList)
         pageHome = findViewById(R.id.pageHome)
         pageSettings = findViewById(R.id.pageSettings)
+        pagePlayer = findViewById(R.id.pagePlayer)
         btnTabHome = findViewById(R.id.btnTabHome)
+        btnTabPlayer = findViewById(R.id.btnTabPlayer)
         btnTabSettings = findViewById(R.id.btnTabSettings)
         engineStatus = findViewById(R.id.engineStatus)
         versionStatus = findViewById(R.id.versionStatus)
 
-        // 底部两个按钮切页。主题切档会重建 Activity，所以把当前页存进实例状态，
+        // 底部三个按钮切页。主题切档会重建 Activity，所以把当前页存进实例状态，
         // 否则在设置页改完主题会被弹回首页。
         btnTabHome.setOnClickListener { showPage(0) }
-        btnTabSettings.setOnClickListener { showPage(1) }
+        btnTabPlayer.setOnClickListener { showPage(1) }
+        btnTabSettings.setOnClickListener { showPage(2) }
         showPage(savedInstanceState?.getInt(KEY_PAGE, 0) ?: 0)
 
         findViewById<Button>(R.id.btnStart).setOnClickListener { startFromInput() }
@@ -91,7 +103,7 @@ class MainActivity : AppCompatActivity() {
                 UiTheme.applyToApp()
             }
         }
-        findViewById<Button>(R.id.btnVersionUpdate).setOnClickListener { openLatestRelease() }
+        findViewById<Button>(R.id.btnVersionUpdate).setOnClickListener { versionAction() }
 
         TaskStore.onUpdate(listener)
         intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
@@ -111,15 +123,27 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         renderTasks()
         refreshSettings()
+        if (currentPage == 1) playerPage()?.onShown()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        playerPage?.onHidden()
     }
 
 
 
     override fun onDestroy() {
         super.onDestroy()
+        playerPage?.onDestroy()
+        playerPage = null
         TaskStore.removeUpdate(listener)
         uiScope.cancel()
     }
+
+    /** 播放页第一次用到时才建，避免冷启动就多一次 MediaStore 查询。 */
+    private fun playerPage(): PlayerPage =
+        playerPage ?: PlayerPage(this, pagePlayer).also { playerPage = it }
 
     private fun renderTasks() {
         taskList.removeAllViews()
@@ -161,13 +185,23 @@ class MainActivity : AppCompatActivity() {
     private fun showPage(page: Int) {
         currentPage = page
         pageHome.visibility = if (page == 0) View.VISIBLE else View.GONE
-        pageSettings.visibility = if (page == 0) View.GONE else View.VISIBLE
+        pagePlayer.visibility = if (page == 1) View.VISIBLE else View.GONE
+        pageSettings.visibility = if (page == 2) View.VISIBLE else View.GONE
+        if (page == 1) {
+            playerPage().onShown()
+        } else {
+            playerPage?.onHidden()
+        }
         val active = ContextCompat.getColor(this, R.color.af_brand)
         val idle = ContextCompat.getColor(this, R.color.af_text_secondary)
+        val bold = android.graphics.Typeface.BOLD
+        val normal = android.graphics.Typeface.NORMAL
         btnTabHome.setTextColor(if (page == 0) active else idle)
-        btnTabSettings.setTextColor(if (page == 0) idle else active)
-        btnTabHome.setTypeface(null, if (page == 0) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-        btnTabSettings.setTypeface(null, if (page == 0) android.graphics.Typeface.NORMAL else android.graphics.Typeface.BOLD)
+        btnTabPlayer.setTextColor(if (page == 1) active else idle)
+        btnTabSettings.setTextColor(if (page == 2) active else idle)
+        btnTabHome.setTypeface(null, if (page == 0) bold else normal)
+        btnTabPlayer.setTypeface(null, if (page == 1) bold else normal)
+        btnTabSettings.setTypeface(null, if (page == 2) bold else normal)
     }
 
     /** 设置页两行状态：引擎版本与当前版本号，都是本地读取，不联网。 */
@@ -175,10 +209,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnTheme).text = UiTheme.label()
         engineStatus.text = runCatching { "yt-dlp 引擎 " + YoutubeClient.engineVersion(this) }
             .getOrDefault("yt-dlp 引擎未就绪，点「检测」重试")
-        versionStatus.text = runCatching {
-            val pi = packageManager.getPackageInfo(packageName, 0)
-            "当前 v" + (pi.versionName ?: "?") + "（versionCode " + pi.longVersionCode + "）"
-        }.getOrDefault("当前版本未知")
+        if (!checking && !downloading) {
+            versionStatus.text = UpdateManager.buildLabel(this) +
+                    if (readyApk?.exists() == true) "（安装包已就绪）" else "（未检查）"
+        }
     }
 
     /** 检测引擎：updateEngine 内部就是「查新版→有就换」，所以检测即更新。 */
@@ -194,13 +228,105 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 版本更新：跳仓库发布页取最新发行版。没有浏览器时给出可复制的地址。 */
-    private fun openLatestRelease() {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(RELEASES_LATEST)))
-        } catch (e: Exception) {
-            Toast.makeText(this, "没有可用的浏览器，请手动打开 $RELEASES_LATEST", Toast.LENGTH_LONG).show()
+    // ---------------- 应用内更新 ----------------
+
+    /** 三态推进：未检查→查；有新版→下；下好且校验通过→拉起安装。 */
+    private fun versionAction() {
+        val ready = readyApk
+        val info = latestInfo
+        when {
+            downloading -> return
+            ready != null && ready.exists() -> launchInstall(ready)
+            info != null -> downloadUpdate(info)
+            else -> checkUpdate()
         }
+    }
+
+    private fun checkUpdate() {
+        if (checking) return
+        checking = true
+        latestInfo = null
+        readyApk = null
+        versionStatus.text = "正在检查新版本……"
+        uiScope.launch {
+            val r = withContext(Dispatchers.IO) { UpdateManager.check(this@MainActivity) }
+            checking = false
+            when (r) {
+                is UpdateManager.Check.UpToDate -> {
+                    versionStatus.text = UpdateManager.buildLabel(this@MainActivity) + "（已是最新）"
+                    setVersionButton("检测")
+                }
+                is UpdateManager.Check.Newer -> {
+                    latestInfo = r.info
+                    versionStatus.text = "发现新版本 v" + r.info.version +
+                            "（" + AudioLibrary.sizeText(r.info.apkSize) + "）"
+                    setVersionButton("下载")
+                }
+                is UpdateManager.Check.Failed -> {
+                    versionStatus.text = r.message
+                    setVersionButton("重试")
+                }
+            }
+        }
+    }
+
+    private fun downloadUpdate(info: UpdateManager.Info) {
+        if (!UpdateManager.canInstall(this)) {
+            Toast.makeText(this, "需要先授权「安装未知应用」", Toast.LENGTH_LONG).show()
+            runCatching { startActivity(UpdateManager.installPermissionIntent(this)) }
+                .onFailure { Toast.makeText(this, "打不开授权页，请到系统设置里手动开启", Toast.LENGTH_LONG).show() }
+            return
+        }
+        downloading = true
+        downloadPct = 0
+        setVersionButton("下载中")
+        uiScope.launch {
+            val (file, note) = withContext(Dispatchers.IO) {
+                UpdateManager.download(this@MainActivity, info) { downloadPct = it }
+            }
+            downloading = false
+            if (file != null) {
+                readyApk = file
+                versionStatus.text = "已下载并校验通过" +
+                        (if (note != null) "（" + note + "）" else "") + "，点「安装」继续"
+                setVersionButton("安装")
+            } else {
+                versionStatus.text = note ?: "下载失败"
+                setVersionButton("重试")
+            }
+        }
+        startPctPoller()
+    }
+
+    /** 进度用 volatile 字段中转，避免在 IO 线程里反向调度主线程协程。 */
+    private fun startPctPoller() {
+        versionHandler.removeCallbacks(pctRunnable)
+        versionHandler.post(pctRunnable)
+    }
+
+    private val pctRunnable = object : Runnable {
+        override fun run() {
+            if (!downloading) {
+                versionHandler.removeCallbacks(this)
+                return
+            }
+            versionStatus.text = "下载中 " + downloadPct + "%"
+            versionHandler.postDelayed(this, 300)
+        }
+    }
+
+    private fun launchInstall(file: java.io.File) {
+        try {
+            startActivity(UpdateManager.installIntent(this, file))
+            versionStatus.text = "已在系统安装页，确认后即可覆盖升级（Cookie 与记录保留）"
+            setVersionButton("重新安装")
+        } catch (e: Exception) {
+            Toast.makeText(this, "拉不起安装页：" + (e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun setVersionButton(text: String) {
+        findViewById<Button>(R.id.btnVersionUpdate).text = text
     }
 
     private fun classify(text: String): String? {
@@ -452,7 +578,5 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val KEY_PAGE = "audiofang.page"
-        private const val RELEASES_LATEST =
-            "https://github.com/lxfyyds66-ctrl/audiofang/releases/latest"
     }
 }

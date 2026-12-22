@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  应用内更新用的 FileProvider 路径白名单。
+
+  只暴露 cacheDir/update/ 这一个子目录：下载好的 APK 落在这里，交给系统安装器时
+  通过 content:// URI 授权读取，不开放整个 cacheDir、也不碰共享存储
+  （第五节第 5 条：写共享存储根目录会 EPERM）。
+-->
+<paths>
+    <cache-path
+        name="updates"
+        path="update/" />
+</paths>

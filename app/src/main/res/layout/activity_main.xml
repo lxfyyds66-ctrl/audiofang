@@ -281,11 +281,18 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:minWidth="0dp"
-                        android:text="去下载"
+                        android:text="检测"
                         android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
+        <!-- 第三页：播放。列表来自 MediaStore 的音频坊目录，从新到旧 -->
+        <include
+            android:id="@+id/pagePlayer"
+            layout="@layout/page_player"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
     </FrameLayout>
 
     <View
@@ -306,6 +313,13 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="首页" />
+
+        <Button
+            android:id="@+id/btnTabPlayer"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="播放" />
 
         <Button
             android:id="@+id/btnTabSettings"

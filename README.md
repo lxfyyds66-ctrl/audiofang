@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.2**（versionCode 35）
+当前版本：**v1.5.3**（versionCode 36）
 
 ---
 
@@ -12,11 +12,27 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
-- **v1.5.2 直链（当前版本）**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.2/audiofang-v1.5.2-arm64.apk>
+- **v1.5.3 直链（当前版本）**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.3/audiofang-v1.5.3-arm64.apk>
+- **v1.5.2 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.2/audiofang-v1.5.2-arm64.apk>
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.2（当前版本）
+### v1.5.3（当前版本，待 CI 发布）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.3-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（CI 发布后回填；本地构建实测 89,645,900 字节，正式签名后可能略有出入） |
+| SHA-256 | ⚠️ 暂未获取（同上） |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> v1.5.3 是功能版本：新增「播放」页（Media3 后台播放 + 锁屏控制 + 按平台筛选 + 删除文件）、
+> 应用内版本更新（检查→下载→SHA-256 校验→拉起安装），底部改为「首页 / 播放 / 设置」三键。
+> 解析、下载、入库、Cookie 落盘、抖音节流逻辑仍然一行未动。
+
+### v1.5.2
 
 | 项目 | 值 |
 |---|---|
@@ -81,13 +97,17 @@ sha256sum audiofang-v1.5.2-arm64.apk
 | YouTube | watch / youtu.be / shorts / live / playlist / RD 混播 | 最佳纯音轨，零转码 | 粘贴浏览器 Cookie | `Download/音频坊/YouTube/` |
 | 本地提取 | 系统文件选择器任选视频文件 | `-c:a copy` 无损抽轨 + 解码校验 | 无需 | `Download/音频坊/提取/` |
 
-界面能力（v1.5.2 起为两页结构，底部「首页 / 设置」切换）：
+界面能力（v1.5.3 起为三页结构，底部「首页 / 播放 / 设置」切换）：
 
 - **首页**：链接输入框 + 「在线转换」（解析并下载音轨）+ 「本地转换」（抽本地视频音轨）+ 任务列表
   （**下拉刷新**、**清除已完成/失败**）。
+- **播放页**：列出 `Download/音频坊/` 下已转换的音频，**从新到旧**排列，顶部「全部 / B站 / 抖音 /
+  油管 / 本地提取」筛选标签；每行尾部「删除」只删音频文件（带确认，不动任务记录）。
+  播放走 Media3 的 `MediaSessionService`，**可以锁屏、切后台继续听**，通知栏与锁屏界面有播放/暂停/上下曲和进度。
 - **设置页**：「登录 / Cookie 设置」二级页入口、**引擎设置**（尾部「检测」，检测到新版本自动更新）、
   **主题设置**（跟随系统 / 浅色 / 深色 三档循环，存 `Prefs.themeMode`，切换不影响 Cookie 与已下载记录）、
-  **版本更新**（跳转本仓库 Releases 取最新发行版）。
+  **版本更新**（v1.5.3 起为应用内更新：先「检测」，发现新版变「下载」，下载到 `cacheDir/update/`
+  并比对发布资产 digest 的 SHA-256，校验通过才变「安装」并拉起系统安装页；校验不过直接删文件）。
 - **登录 / Cookie 设置页**：B站登录、抖音登录、油管 Cookie 三栏，每栏显示状态并带尾部「检测」按钮，
   进入页面自动刷新一次；油管 Cookie 支持粘贴与**从文件导入**。
 - 播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）。
@@ -169,6 +189,10 @@ app/src/main/java/com/audiofang/app/
 ├── DouyinLoginActivity.kt 抖音扫码登录（WebView + CookieManager 自动提取）
 ├── ExtractActivity.kt     本地文件选择入口
 ├── LoginCookieActivity.kt 登录 / Cookie 设置二级页：三栏状态 + 每栏尾部「检测」
+├── AudioPlayerService.kt  MediaSessionService：后台播放、通知栏与锁屏控制由 Media3 托管
+├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
+├── PlayerPage.kt          播放页视图：列表、筛选标签、播放条、删除确认
+├── UpdateManager.kt       应用内更新：查 Release / 下载 / SHA-256 校验 / FileProvider 拉起安装
 ├── StatusText.kt          三平台状态文案的唯一来源（从 MainActivity 搬出，判据不变）
 ├── MainActivity.kt        主界面：输入分流、通用多选框、状态灯、下拉刷新、Cookie 管理、主题切换
 └── UiTheme.kt             深色档位判定 + 代码内动态控件的统一取色入口（见第五节第 15 条）
@@ -183,7 +207,12 @@ io.github.junkfood02.youtubedl-android:aria2c:0.18.1
 dev.ffmpegkit-maintained:ffmpeg-kit:6.0.4               // 本地提取与 remux
 com.squareup.okhttp3:okhttp:4.12.0
 com.google.zxing:core:3.5.3                              // B站二维码
+androidx.media3:media3-exoplayer:1.4.1                   // 播放页（后台播放 + MediaSession）
+androidx.media3:media3-session:1.4.1
 ```
+
+> media3 锁在 **1.4.1**：它的 `minCompileSdk=34`，与本工程 compileSdk 34 匹配；
+> 1.5.x 起要求 compileSdk 35，升级前得先动构建环境（实测 AAR 元数据确认）。
 
 ---
 
@@ -311,12 +340,37 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 
 ---
 
+### 16. 播放与更新这三处最容易静默失效
+
+v1.5.3 实测踩到，都是「不报错但功能没了」那一类：
+
+- **RecyclerView 不设 LayoutManager 就是一片空白**，既不崩溃也不报错，最难查。
+- **本应用的音频是入库到 `MediaStore.Downloads`（见 `Downloader.saveToLibrary`），不是 `MediaStore.Audio`。**
+  播放页若去查 Audio 集合会一条都查不到；而 `Downloads` 又没有 `DURATION` 列，
+  所以时长只能另查一次 Audio 集合按 `_ID` 补齐（两个集合都是 files 表的视图，`_ID` 一致），补不到就显示「时长未知」。
+- **Media3 1.x 里是 `setMediaItems`，不是 `setMediaList`**（后者属于已移除的 `MediaSessionConnector` 时代）。
+- **Android 14（targetSdk 34）下 `mediaPlayback` 前台服务必须同时声明权限和 `foregroundServiceType`**，
+  少任一个就是起服务即崩。
+- 应用内更新必须**先确认 `canRequestPackageInstalls()`**，否则 `ACTION_VIEW` 装 APK 会被系统静默拦下；
+  校验 SHA-256 失败一定要删掉已下载文件再报错，不能留着让用户误装。
+
+> 注意信任边界：digest 与 APK 都来自 GitHub 同一渠道，它能挡住截断和错包，挡不住渠道本身被篡改；
+> 最终身份保证仍是包内签名（安装时系统会展示证书）。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
    YouTube 还会按出口 IP 做风控，被拦截时更换节点通常比更换 Cookie 更有效。
 2. **DRM 内容不支持**：付费/加密内容无法下载，请仅用于自己有权保存的内容。
 3. **仅支持 64 位**：固定 `arm64-v8a`，32 位机型无法安装（刻意取舍，见第三节）。
+4. **包体积因 Media3 上涨**：自 v1.5.3 起本地构建实测 89,645,900 字节，比 v1.5.2 多约 5.9 MiB，
+   来自 media3 三个 AAR（本体约 3.2 MB）及其传递依赖。工程当前 `isMinifyEnabled = false`，
+   R8 收缩与资源压缩都没开——真要瘦身这是第一刀，但 yt-dlp / ffmpeg-kit / kotlinx-serialization
+   都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
+5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
+   或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
+6. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
+   多人共用一个出口 IP 时会撞上限，届时提示「检查过于频繁」，改用发布页下载即可。
 
 > 开源许可证为 **GPL-3.0-or-later**，`LICENSE` 是 FSF 官方原文，详见第九节。
 > 自 v1.5.1 起已提供应用图标（自适应图标 + monochrome 层 + 五档密度位图兜底）。
@@ -328,7 +382,8 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 | 路径 | 是否入库 | 说明 |
 |---|---|---|
 | `app/src/main/java/...` | 是 | 全部 Kotlin 源码 |
-| `app/src/main/res/layout` | 是 | 4 个界面布局 |
+| `app/src/main/res/layout` | 是 | 6 个界面布局（含播放页 `page_player.xml`） |
+| `app/src/main/res/xml` | 是 | FileProvider 路径白名单（只暴露 `cacheDir/update/`） |
 | `app/src/main/res/values`、`values-night` | 是 | 主题、文字样式与深浅两套配色（**深色模式的核心**） |
 | `app/src/main/res/drawable` | 是 | 图标图层矢量（背景渐变 / 波形前景 / monochrome） |
 | `app/src/main/res/mipmap-*` | 是 | 自适应图标装配 + 五档密度位图兜底 |
@@ -457,7 +512,7 @@ git push --dry-run
 - `LICENSE` 为 FSF 官方原文，**未作任何增删改写**：35149 字节，SHA-256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`（取自 gnu.org）。核对命令：`sha256sum LICENSE`。
 - **你可以**：运行、研究、修改、自由分发本项目的源码与由源码构建的安装包，也可以收费分发。
 - **你必须**：分发修改版（含改动过的 APK）时，以同一协议开源、提供完整对应源码、标注修改内容与日期，并保留许可证与免责文本。
-- **依赖兼容性**（我逐项核对过，不存在强制本仓库采用 GPL 的情形，选它是主动决定）：`youtubedl-android` MIT、`yt-dlp` Unlicense、`ffmpeg-kit` LGPL-3.0（动态链接，不传染 copyleft）、AndroidX / OkHttp / zxing Apache-2.0。
+- **依赖兼容性**（我逐项核对过，不存在强制本仓库采用 GPL 的情形，选它是主动决定）：`youtubedl-android` MIT、`yt-dlp` Unlicense、`ffmpeg-kit` LGPL-3.0（动态链接，不传染 copyleft）、AndroidX（含新增的 `androidx.media3`）/ OkHttp / zxing Apache-2.0。
 - **名称**：「音频坊」与包名 `com.audiofang.app` 归本仓库作者。 fork 分发时请改名并更换包名，以免与官方签名版本混淆（签名不同也无法覆盖安装，混淆只会伤害用户）。
 - **关于变更许可证**：当前作者是唯一著作权人，所以在引入任何外部贡献之前调整许可证成本为零；一旦有他人提交被合并，日后变更就需要取得全部贡献者同意。因此若要改协议，宜早不宜迟。
 
