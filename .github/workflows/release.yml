@@ -1,22 +1,19 @@
 name: Build & sign release
 
 # 触发方式：
-#   1) 推送形如 v1.5.1 的标签 —— 构建 + 正式签名 + 发布到 GitHub Releases
-#   2) 手动运行 —— 默认同样要求密钥；只有显式勾选 allow_unsigned 才允许退回 debug 签名
+#   1) 推送形如 v1.5.1 的标签 —— 构建 + 签名校验 + [等待人工批准] + 发布到 GitHub Releases
+#   2) 手动运行 —— 只构建并产出 artifact，供自检，不会进入发布环节
 #
-# 设计原则：宁可构建失败，也不发出一个用户装不上的包。
-# 签名私钥只存在于仓库 Secrets 中，不进代码、不进日志、界面存入后不可再读出。
+# 两道 job 的意义：构建完全自动，任何人（含 AI）推代码都能立刻拿到可验证的产物；
+# 但"发布成正式版"必须仓库 owner 在网页上点 Approve，因此 AI 能改代码，却无法决定推送给用户什么。
+#
+# 签名私钥只存在于仓库 Secrets 中，不进代码、不进日志，写入后任何人与 AI 都无法读出明文。
 
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      allow_unsigned:
-        description: '允许在缺少密钥时退回 debug 签名（仅用于验证流水线，产物不可发布给他人）'
-        type: boolean
-        default: false
+  workflow_dispatch: {}
 
 permissions:
   contents: write
@@ -26,8 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  android:
-    name: Build signed APK
+  build:
+    name: Build & verify signed APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -74,18 +71,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           if [ -z "${KEYSTORE_B64:-}" ]; then
-            if [ "${ALLOW_UNSIGNED:-false}" = "true" ] && [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
-              echo "::warning::缺少 KEYSTORE_B64，已按你的勾选退回 debug 签名；此产物不能覆盖升级到已装机版本，禁止发布给用户"
-              echo "SIGNED=false" >> "$GITHUB_ENV"
-              exit 0
-            fi
-            echo "::error::未找到 Secrets 中的 KEYSTORE_B64（或另外三项口令/别名）。终止发布，拒绝产出无法覆盖安装的包。"
-            echo "请检查仓库 Settings → Secrets and variables → Actions 是否包含 KEYSTORE_B64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD。"
+            echo "::error::未找到 Secrets 中的 KEYSTORE_B64（或 KEY_ALIAS / KEYSTORE_PASSWORD / KEY_PASSWORD）。"
+            echo "终止构建，拒绝产出无法覆盖安装的 debug 签名包。请检查仓库 Settings → Secrets and variables → Actions。"
             exit 1
           fi
           mkdir -p keystore
@@ -94,7 +84,7 @@ jobs:
             "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
           chmod 600 keystore/audiofang.jks keystore.properties
           test -s keystore/audiofang.jks
-          echo "SIGNED=true" >> "$GITHUB_ENV"
+          echo "KEY_RESTORED=true" >> "$GITHUB_ENV"
 
       - name: Build release APK
         run: |
@@ -115,47 +105,25 @@ jobs:
           SHA="$(printf '%s\n' "$OUT" | awk '/certificate SHA-256 digest/ {print $NF}')"
           echo "实际证书指纹: $SHA"
           if [ "$SHA" != "$EXPECTED" ]; then
-            if [ "${SIGNED}" = "true" ]; then
-              echo "::error::签名指纹与官方密钥不符，终止发布"
-              exit 1
-            fi
-            echo "已按 allow_unsigned 产出 debug 签名包（仅限流水线自检）"
+            echo "::error::签名指纹与官方密钥不符，终止发布"
+            exit 1
           fi
           echo "APK_SHA256=$(sha256sum "$APK" | awk '{print $1}')" >> "$GITHUB_ENV"
           echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
 
+      - name: Keep a copy for approval-time publishing
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/release/app-release.apk "audiofang-${GITHUB_REF_NAME}-arm64.apk"
+          ls -l "audiofang-${GITHUB_REF_NAME}-arm64.apk"
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: audiofang-${{ github.ref_name }}-arm64
-          path: app/build/outputs/apk/release/app-release.apk
+          name: audiofang-${{ github.ref_name }}
+          path: audiofang-${{ github.ref_name }}-arm64.apk
           if-no-files-found: error
           retention-days: 30
-
-      - name: Publish to GitHub Releases
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          SRC=app/build/outputs/apk/release/app-release.apk
-          DST="audiofang-${GITHUB_REF_NAME}-arm64.apk"
-          cp "$SRC" "$DST"
-          {
-            echo "版本 ${GITHUB_REF_NAME}（versionCode ${VERSION_CODE}）"
-            echo ""
-            echo "- 支持架构：**仅 arm64-v8a**（32 位机型无法安装）"
-            echo "- 系统要求：**Android 10 及以上**（minSdk 29）"
-            echo "- 包体积：${APK_SIZE} 字节"
-            echo "- APK SHA-256：\`${APK_SHA256}\`"
-            echo "- 签名证书 SHA-256：\`27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c\`"
-            echo ""
-            echo "由 GitHub Actions 自动构建并签名。构建方式与源码说明见仓库 README。"
-          } > notes.md
-          gh release create "$GITHUB_REF_NAME" "$DST" \
-            --title "音频坊 ${GITHUB_REF_NAME}" \
-            --notes-file notes.md \
-            || gh release upload "$GITHUB_REF_NAME" "$DST" --clobber
 
       - name: Wipe signing material
         if: always()
@@ -163,3 +131,68 @@ jobs:
           rm -f keystore.properties keystore/audiofang.jks 2>/dev/null || true
           rmdir keystore 2>/dev/null || true
           echo "临时密钥文件已清理"
+
+  publish:
+    name: Publish release (requires approval)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 关键：production 环境配置了 required reviewers 后，
+    # 本 job 会停在 Waiting 状态，直到仓库 owner 在网页点 Approve。
+    environment:
+      name: production
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: audiofang-${{ github.ref_name }}
+          path: incoming
+
+      - name: Confirm signing identity before publishing
+        env:
+          EXPECTED: 27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c
+        run: |
+          set -euo pipefail
+          APK_PATH="$(find incoming -type f -name 'audiofang-*-arm64.apk' | head -n 1)"
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::未找到下载的构建产物，终止发布"
+            ls -R . || true
+            exit 1
+          fi
+          echo "待校验文件: $APK_PATH ($(stat -c%s "$APK_PATH") 字节)"
+          APKSIGNER="$(command -v apksigner || ls /usr/local/lib/android/sdk/build-tools/*/apksigner | head -n 1)"
+          SHA="$("$APKSIGNER" verify --print-certs "$APK_PATH" \
+                | awk '/certificate SHA-256 digest/ {print $NF}')"
+          echo "待发布包签名指纹: $SHA"
+          if [ "$SHA" != "$EXPECTED" ]; then
+            echo "::error::待发布包签名与官方密钥不符，拒绝发布"
+            exit 1
+          fi
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="$(find incoming -type f -name 'audiofang-*-arm64.apk' | head -n 1)"
+          test -n "$APK"
+          {
+            echo "版本 ${GITHUB_REF_NAME}"
+            echo ""
+            echo "- 支持架构：**仅 arm64-v8a**（32 位机型无法安装）"
+            echo "- 系统要求：**Android 10 及以上**（minSdk 29）"
+            echo "- 包体积：$(stat -c%s "$APK") 字节"
+            echo "- APK SHA-256：\`$(sha256sum "$APK" | awk '{print $1}')\`"
+            echo "- 签名证书 SHA-256：\`27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c\`"
+            echo ""
+            echo "由 GitHub Actions 构建并签名，发布经仓库 owner 人工批准。构建方式与源码说明见仓库 README。"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" "$APK" \
+            --title "音频坊 ${GITHUB_REF_NAME}" \
+            --notes-file notes.md \
+            || gh release upload "$GITHUB_REF_NAME" "$APK" --clobber

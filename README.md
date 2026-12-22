@@ -253,8 +253,9 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
    YouTube 还会按出口 IP 做风控，被拦截时更换节点通常比更换 Cookie 更有效。
 2. **无应用图标**：`res/` 下尚无 mipmap 图标资源，桌面显示系统默认图标。
-3. **License 待定**：本仓库尚未指定开源许可证，公开前需先确定。
-4. **DRM 内容不支持**：付费/加密内容无法下载，请仅用于自己有权保存的内容。
+3. **DRM 内容不支持**：付费/加密内容无法下载，请仅用于自己有权保存的内容。
+
+> 开源许可证已确定为 **GPL-3.0-or-later**（不再是待办项），详见第九节。
 
 ---
 
@@ -288,10 +289,16 @@ git push origin v1.5.1
 
 5. 云端自动完成其余环节：环境准备 → 版本校验 → 构建 → 从 Secrets 还原私钥 → 签名 → 校验证书指纹 → 发布 Release → 清理临时文件。
 
-CI 内置两道防呆，触发即构建失败而不是静默出坏包：
+CI 由两个 job 组成，职责刻意分开：
 
-- **标签必须与 `versionName` 一致**（去掉前缀 `v` 后比较）。避免 `v1.5.1` 的标签发出包内写着 `1.5.0` 的安装包。
-- **缺密钥立即终止**。只有手动运行并显式勾选 `allow_unsigned` 才允许退回 debug 签名，且这种产物不会被发布成 Release。
+- **build**（构建）：任何 tag 推送或手动运行都会执行，产出 APK 与 artifact，**不发布**。
+- **publish**（发布）：仅 tag 触发，且绑定 `environment: production`，需人工批准后才真正发 Release。
+
+共三道防呆，触发即失败而不是静默出坏包：
+
+- **标签必须与 `versionName` 一致**（去掉前缀 `v` 后比较），避免 `v1.5.1` 的标签发出包内写着 `1.5.0` 的包。
+- **缺密钥直接终止构建**，不再有"退回 debug 签名"的逃生口。debug 包对已装机用户毫无用处，宁可构建红也不要产出一个看起来正常却装不上的包。
+- **签名指纹强校验**：构建与发布两个 job 各查一次，必须等于官方密钥指纹 `27398b806a18…`，否则终止。发布前的那次复查尤其重要——它防的是"构建产物被替换后仍被发出"。
 
 ### 8.2 CI 依赖的四个 Secrets
 
@@ -330,23 +337,60 @@ base64 -w0 ~/ks/audiofang.jks
 
 新令牌不需要改仓库任何配置，直接 `export GH_TOKEN=<新串>` 继续用。旧令牌到期自动失效，无需处理。
 
-**方案 B：改用 SSH 密钥**（一劳永逸，不再换令牌）
+**方案 B：改用 SSH Deploy Key**（推荐，长期免令牌）
+
+先生成专用密钥对，**文件名只用连字符**（下划线在部分移动端键盘/粘贴场景会被替换成空格，本仓库实际踩过这个坑）：
 
 ```bash
-ssh-keygen -t ed25519 -C "audiofang" -f ~/.ssh/audiofang_ed -N ""
-cat ~/.ssh/audiofang_ed.pub
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+ssh-keygen -t ed25519 -C audiofang-deploy -f ~/.ssh/audiofang-deploy -N ""
+cp ~/.ssh/audiofang-deploy.pub /storage/emulated/0/Download/
 ```
 
-把公钥内容加到 `Settings → SSH and GPG keys → New SSH key`，然后把 remote 换成 SSH：
+公钥加到**仓库**的 `Settings → Deploy keys → Add deploy key`，并勾选 **Allow write access**。
+
+然后建议用**仓库级配置**指定私钥，而不是往 `~/.ssh/config` 里追加内容——后者若已有全局 `Host *` 或同名 `Host github.com` 条目，会静默改变你其它主机的连接行为：
 
 ```bash
-git remote set-url origin git@github.com:<用户名>/<仓库名>.git
+cd ~/audiofang
+git config core.sshCommand "ssh -i ~/.ssh/audiofang-deploy -o IdentitiesOnly=yes"
+git remote set-url origin git@github.com:lxfyyds66-ctrl/audiofang.git
+git push --dry-run
 ```
 
-此后推送、触发、看日志都不再依赖令牌有效期。
+两点务必清楚：
+
+- Deploy key **只对这一个仓库生效**，因此泄露影响面远小于账号级 SSH key（后者可推你名下所有仓库），也远小于带 admin 的令牌。这是本方案的主要价值。
+- Deploy key 只管 git 传输，**不能**用来调用 `gh`（触发流水线、读写 Secrets、拉日志仍需 PAT）。想彻底免掉反复 export，可一次性登录：`echo "<token>" | gh auth login --with-token`，凭据会存在 `~/.config/gh/hosts.yml`。
+- 首次 `ssh -T git@github.com` 会询问是否信任主机密钥，输入 `yes` 即可；如需核对指纹请对照 GitHub 官方文档公布的值，不要凭记忆确认。
 
 ### 8.4 关于签名私钥本身
 
 它是**不可再生**资源：一旦彻底丢失，所有已安装设备永远无法覆盖升级，只能卸载重装并丢失已保存的 Cookie，等于放弃全部存量用户。除仓库 Secrets 外另有两份带口令的离线备份（ZIP 兼容性优先，GPG 强度更高），存放于作者本人网盘，均不进入版本库，也不得进入任何对话文本。
 
-*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第五节、第八节。*
+### 8.5 开启发布审批（一次性配置，**不做则闸门无效**）
+
+`publish` job 声明了 `environment: production`。但仅在 workflow 里写这个名字**并不会自动生效**：如果仓库里还没有名为 `production` 的环境，GitHub 会在首次运行时自动创建一个**没有审查人**的环境，job 直接放行。所以必须手动建环境并指定审查人。
+
+仓库 `Settings → Environments → New environment`：
+
+1. Environment name 填 `production`（必须与 workflow 中的名字**完全一致**，大小写敏感）
+2. 勾选 **Required reviewers**，搜索并选中你自己的账号
+3. Save
+
+配好后的发版体验：推 tag → `build` 自动跑完（约 2~3 分钟）→ `publish` 停在 **Waiting** → 你在 Actions 页面点 **Review jobs → Approve and deploy** → 包才出现在 Releases。
+
+由此得到的权限模型：被授权者（含 AI）能改代码、能推 tag，但**发不出任何包**，必须经你手机上一次点击。
+
+## 九、许可证
+
+本项目以 **GPL-3.0-or-later** 授权。
+
+- `LICENSE` 为 FSF 官方原文，**未作任何增删改写**：35149 字节，SHA-256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`（取自 gnu.org）。核对命令：`sha256sum LICENSE`。
+- **你可以**：运行、研究、修改、自由分发本项目的源码与由源码构建的安装包，也可以收费分发。
+- **你必须**：分发修改版（含改动过的 APK）时，以同一协议开源、提供完整对应源码、标注修改内容与日期，并保留许可证与免责文本。
+- **依赖兼容性**（我逐项核对过，不存在强制本仓库采用 GPL 的情形，选它是主动决定）：`youtubedl-android` MIT、`yt-dlp` Unlicense、`ffmpeg-kit` LGPL-3.0（动态链接，不传染 copyleft）、AndroidX / OkHttp / zxing Apache-2.0。
+- **名称**：「音频坊」与包名 `com.audiofang.app` 归本仓库作者。 fork 分发时请改名并更换包名，以免与官方签名版本混淆（签名不同也无法覆盖安装，混淆只会伤害用户）。
+- **关于变更许可证**：当前作者是唯一著作权人，所以在引入任何外部贡献之前调整许可证成本为零；一旦有他人提交被合并，日后变更就需要取得全部贡献者同意。因此若要改协议，宜早不宜迟。
+
+*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第五节，发布与凭证见第八节，授权条款见第九节。*
