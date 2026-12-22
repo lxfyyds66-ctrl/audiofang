@@ -2,16 +2,21 @@ name: Build & sign release
 
 # 触发方式：
 #   1) 推送形如 v1.5.1 的标签 —— 构建 + 正式签名 + 发布到 GitHub Releases
-#   2) 在 Actions 页面手动运行 —— 只构建并产出 artifact，用于验证流水线，不发版
+#   2) 手动运行 —— 默认同样要求密钥；只有显式勾选 allow_unsigned 才允许退回 debug 签名
 #
-# 签名私钥只存在于仓库 Settings → Secrets and variables → Actions 的加密条目中，
-# 不写进代码、不进日志，界面上存入之后无法再读出。
+# 设计原则：宁可构建失败，也不发出一个用户装不上的包。
+# 签名私钥只存在于仓库 Secrets 中，不进代码、不进日志、界面存入后不可再读出。
 
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      allow_unsigned:
+        description: '允许在缺少密钥时退回 debug 签名（仅用于验证流水线，产物不可发布给他人）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +29,7 @@ jobs:
   android:
     name: Build signed APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -43,7 +49,24 @@ jobs:
           SDKMGR="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)"
           yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
           "$SDKMGR" "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
-          echo "ANDROID_HOME=$ANDROID_HOME"
+
+      - name: Check tag matches versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          VN="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VC="$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+          echo "tag=v$TAG  versionName=$VN  versionCode=$VC"
+          if [ "$TAG" != "$VN" ]; then
+            echo "::error::标签 v$TAG 与 versionName=$VN 不一致，终止发布（避免版本号与包内标识错位）"
+            exit 1
+          fi
+          if [ -z "$VC" ]; then
+            echo "::error::未能从 app/build.gradle.kts 解析 versionCode"
+            exit 1
+          fi
+          echo "VERSION_CODE=$VC" >> "$GITHUB_ENV"
 
       - name: Restore signing key from secrets
         env:
@@ -51,18 +74,26 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           if [ -z "${KEYSTORE_B64:-}" ]; then
-            echo "::warning::未配置 KEYSTORE_B64，本次将退回 debug 签名，该包无法覆盖升级到已装机版本"
-            echo "SIGNED=false" >> "$GITHUB_ENV"
-            exit 0
+            if [ "${ALLOW_UNSIGNED:-false}" = "true" ] && [ "${EVENT_NAME:-}" = "workflow_dispatch" ]; then
+              echo "::warning::缺少 KEYSTORE_B64，已按你的勾选退回 debug 签名；此产物不能覆盖升级到已装机版本，禁止发布给用户"
+              echo "SIGNED=false" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "::error::未找到 Secrets 中的 KEYSTORE_B64（或另外三项口令/别名）。终止发布，拒绝产出无法覆盖安装的包。"
+            echo "请检查仓库 Settings → Secrets and variables → Actions 是否包含 KEYSTORE_B64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD。"
+            exit 1
           fi
           mkdir -p keystore
           printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/audiofang.jks
           printf 'storeFile=keystore/audiofang.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
           chmod 600 keystore/audiofang.jks keystore.properties
+          test -s keystore/audiofang.jks
           echo "SIGNED=true" >> "$GITHUB_ENV"
 
       - name: Build release APK
@@ -83,9 +114,12 @@ jobs:
           printf '%s\n' "$OUT"
           SHA="$(printf '%s\n' "$OUT" | awk '/certificate SHA-256 digest/ {print $NF}')"
           echo "实际证书指纹: $SHA"
-          if [ "${SIGNED}" = "true" ] && [ "$SHA" != "$EXPECTED" ]; then
-            echo "::error::签名指纹与官方密钥不符，拒绝发布该包"
-            exit 1
+          if [ "$SHA" != "$EXPECTED" ]; then
+            if [ "${SIGNED}" = "true" ]; then
+              echo "::error::签名指纹与官方密钥不符，终止发布"
+              exit 1
+            fi
+            echo "已按 allow_unsigned 产出 debug 签名包（仅限流水线自检）"
           fi
           echo "APK_SHA256=$(sha256sum "$APK" | awk '{print $1}')" >> "$GITHUB_ENV"
           echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
@@ -108,7 +142,7 @@ jobs:
           DST="audiofang-${GITHUB_REF_NAME}-arm64.apk"
           cp "$SRC" "$DST"
           {
-            echo "版本 ${GITHUB_REF_NAME}"
+            echo "版本 ${GITHUB_REF_NAME}（versionCode ${VERSION_CODE}）"
             echo ""
             echo "- 支持架构：**仅 arm64-v8a**（32 位机型无法安装）"
             echo "- 系统要求：**Android 10 及以上**（minSdk 29）"

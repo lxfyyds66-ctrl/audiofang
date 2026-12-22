@@ -272,4 +272,81 @@ Android 的 `JSONObject.optString("vcodec", "none")` 会把 JSON 的 `null` 读�
 
 ---
 
-*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第五节。*
+## 八、发布流程与凭证管理
+
+### 8.1 发一次版本要做的事
+
+1. 改代码。动手前先读第五节那 14 条约束，它们与你的直觉冲突时以约束为准。
+2. 提升版本号：编辑 `app/build.gradle.kts`，把 `versionCode` 加 1，`versionName` 改成新版本（如 `"1.5.1"`）。**两者都要改** —— 只改 `versionName` 的话，已装机用户收不到升级提示。
+3. 提交并推送到 `main`。
+4. 打标签推送：
+
+```bash
+git tag v1.5.1
+git push origin v1.5.1
+```
+
+5. 云端自动完成其余环节：环境准备 → 版本校验 → 构建 → 从 Secrets 还原私钥 → 签名 → 校验证书指纹 → 发布 Release → 清理临时文件。
+
+CI 内置两道防呆，触发即构建失败而不是静默出坏包：
+
+- **标签必须与 `versionName` 一致**（去掉前缀 `v` 后比较）。避免 `v1.5.1` 的标签发出包内写着 `1.5.0` 的安装包。
+- **缺密钥立即终止**。只有手动运行并显式勾选 `allow_unsigned` 才允许退回 debug 签名，且这种产物不会被发布成 Release。
+
+### 8.2 CI 依赖的四个 Secrets
+
+位于 `Settings → Secrets and variables → Actions`，由仓库 owner 写入；**写入后任何人与 AI 都无法再读出明文**，这是这套方案能同时做到"AI 可发布"与"AI 看不到密钥"的原因。
+
+| 名称 | 内容 |
+|---|---|
+| `KEYSTORE_B64` | `base64 -w0 keystore/audiofang.jks` 的输出 |
+| `KEY_ALIAS` | 密钥别名 |
+| `KEYSTORE_PASSWORD` | 密钥库口令 |
+| `KEY_PASSWORD` | 私钥口令 |
+
+私钥文件本身**不在版本库里**（`.gitignore` 排除）。需要重新写入时：
+
+```bash
+unzip -o 音频坊-签名私钥备份.zip -d ~/ks
+base64 -w0 ~/ks/audiofang.jks
+```
+
+### 8.3 访问令牌（PAT）的作用与过期处理
+
+先把两件事分清：**CI 出包完全不需要你的 PAT**。Actions 用的是运行时自动注入的 `GITHUB_TOKEN`（每次运行临时签发）加上面的 Secrets。你的 PAT 只用于四件事：推代码、改 Secrets、手动触发流水线、拉日志。
+
+因此 **PAT 过期不会让已经配好的流水线失效**，只会让你下一次 `git push` 报认证失败。
+
+**方案 A：重建细粒度令牌**（最快）
+
+`Settings → Developer settings → Fine-grained tokens → Generate new token`，仓库范围只勾本仓库，权限给这四项，**缺一不可**：
+
+| 权限 | 用途 | 缺少时的典型报错 |
+|---|---|---|
+| Contents: Read and write | 推代码、建 Release | `git push` 返回 403 |
+| Secrets: Read and write | 读写密钥条目 | `failed to fetch public key: HTTP 403` |
+| Workflows: Read and write | 改 `.github/workflows/` 下文件 | `refusing to allow a Personal Access Token ... without workflow scope` |
+| Actions: Read and write | 触发运行、查状态、拉日志 | `could not create workflow dispatch event: HTTP 403` |
+
+新令牌不需要改仓库任何配置，直接 `export GH_TOKEN=<新串>` 继续用。旧令牌到期自动失效，无需处理。
+
+**方案 B：改用 SSH 密钥**（一劳永逸，不再换令牌）
+
+```bash
+ssh-keygen -t ed25519 -C "audiofang" -f ~/.ssh/audiofang_ed -N ""
+cat ~/.ssh/audiofang_ed.pub
+```
+
+把公钥内容加到 `Settings → SSH and GPG keys → New SSH key`，然后把 remote 换成 SSH：
+
+```bash
+git remote set-url origin git@github.com:<用户名>/<仓库名>.git
+```
+
+此后推送、触发、看日志都不再依赖令牌有效期。
+
+### 8.4 关于签名私钥本身
+
+它是**不可再生**资源：一旦彻底丢失，所有已安装设备永远无法覆盖升级，只能卸载重装并丢失已保存的 Cookie，等于放弃全部存量用户。除仓库 Secrets 外另有两份带口令的离线备份（ZIP 兼容性优先，GPG 强度更高），存放于作者本人网盘，均不进入版本库，也不得进入任何对话文本。
+
+*本项目在开发过程中由 AI 助手协助完成代码编写与问题定位，相关踩坑结论见第五节、第八节。*
