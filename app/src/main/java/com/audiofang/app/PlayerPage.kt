@@ -114,8 +114,16 @@ class PlayerPage(
     private fun ensureConnected() {
         if (controller != null || connecting) return
         connecting = true
-        val token = SessionToken(activity, ComponentName(activity, AudioPlayerService::class.java))
-        val f = MediaController.Builder(activity, token).buildAsync()
+        val f = try {
+            // SessionToken 解析失败是同步抛的，不包起来就是一次闪退
+            val token = SessionToken(activity, ComponentName(activity, AudioPlayerService::class.java))
+            MediaController.Builder(activity, token).buildAsync()
+        } catch (e: Exception) {
+            connecting = false
+            Toast.makeText(activity,
+                "播放服务不可用：" + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+            return
+        }
         f.addListener({
             connecting = false
             try {

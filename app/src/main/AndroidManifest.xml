@@ -57,7 +57,17 @@
         <service
             android:name=".AudioPlayerService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback">
+            <!--
+              必须声明这个 action。Media3 的 SessionToken 构造函数会用
+              queryIntentServices 按 action 找服务，找不到就同步抛
+              IllegalArgumentException（报 "Manifest doesn't declare one of either
+              MediaSessionService..."），点播放直接闪退。
+            -->
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- 应用内更新：只暴露 cacheDir/update/ 给系统安装器 -->
         <provider
