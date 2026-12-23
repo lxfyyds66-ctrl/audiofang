@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.8**（versionCode 41）
+当前版本：**v1.5.9**（versionCode 42）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.8 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.8/audiofang-v1.5.8-arm64.apk>
 - **v1.5.7 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.7/audiofang-v1.5.7-arm64.apk>
 - **v1.5.6 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.6/audiofang-v1.5.6-arm64.apk>
 - **v1.5.5 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.5/audiofang-v1.5.5-arm64.apk>
@@ -21,22 +22,30 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.8（当前版本，待 CI 发布）
+### v1.5.9（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.5.8-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,732,331 字节） |
+| 文件名 | `audiofang-v1.5.9-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 @SIZE@ 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.5.8 修的是三个"看着做了、其实没生效"的实质问题：
-> ① 均衡器频段单位（`getBandFreqRange` 返回**毫赫**，上一版当赫兹用，频率标注显示成 60.0k，
-> 预设曲线全部插值到超声段，等于没生效）；② 抖音封面取不到（cover 是对象里的 `url_list` 数组，
-> 上一版只认字符串）；③ 封面下载的 Referer 对所有平台写死成 B站域，非 B站图床拿到的是错误来源。
-> 同时频段从系统给的 5 段提到自建 15 段，空间感改为混响驱动，通知进度条支持分区点按定位。
+> v1.5.9 是缺陷修复版：通知栏交回系统媒体卡片（进度线由 SystemUI 依据会话周期位置上报绘制，
+> 是否可拖由 ROM 决定），封面改为内联 artworkData，通知新增 ±15 秒按钮；
+> 同时修掉双耳渲染两个静默缺陷（一阶全通极点落在 -1 造成永久振铃、延迟线左右接反导致
+> crossfeed 实际为零），并按需求移除「低音增强」与混响、新增 HIFI 预设。
+> 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+
+### v1.5.8
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.8-arm64.apk` |
+| 大小 | 89,732,331 字节（约 85.6 MiB） |
+| SHA-256 | `8ac95eb06af30bf4e15501e5c1dc7292abf28ac5466f57c42b61da6374baea55` |
 
 ### v1.5.7
 
@@ -198,12 +207,19 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知栏（v1.5.8）：显示**原视频封面**（走系统媒体模板的 `largeIcon`，比自绘 ImageView 可靠）、
+- 通知栏（v1.5.9 起交回系统媒体卡片）：应用只提供 `MediaSession`（含周期位置上报）、
+  内联封面与时长，进度线、可拖滑条和按钮由系统绘制；通知按钮顺序为
+  「后退 15 秒 / 上一曲 / 播放暂停 / 下一曲 / 前进 15 秒」，±15 秒走自定义 SessionCommand。
+  上一版自绘描述保留备查：显示**原视频封面**（走系统媒体模板的 `largeIcon`，比自绘 ImageView 可靠）、
   实时进度与时间，进度条上有 **12 个等宽点击区，点哪跳到哪**。
   注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
   所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
   精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
-- 音效（v1.5.8）：优先用 `DynamicsProcessing` 预均衡自建 **15 段**（25Hz~16kHz，中心频率由本应用定义），
+- 音效（v1.5.9）：**移除「低音增强」与混响**（混响会带来用户不想要的拖尾）。空间感改由自研
+  `BinauralAudioProcessor` 做双耳 crossfeed（低通遮挡 + 全通去梳 + 约 10ms 耳间延迟），
+  挂进 `MediaCodecAudioRenderer` 的音频链；新增按 Harman 2019 入耳目标近似的 **HIFI** 预设；
+  频段仍优先 `DynamicsProcessing` 15 段、不可用时退回系统均衡器，界面显示实际生效引擎。
+- 音效（v1.5.8 描述，保留备查）：优先用 `DynamicsProcessing` 预均衡自建 **15 段**（25Hz~16kHz，中心频率由本应用定义），
   ROM 不支持时退回系统 `Equalizer`（本机实测 5 段），界面会显示**当前真正生效的引擎与段数**；
   空间感由 `EnvironmentalReverb` 混响参数驱动（房间电平/高频衰减/衰减时间/反射与后期混响/扩散/密度）
   叠加 `Virtualizer`，因为后者的实现质量因设备差异太大、单独用基本听不出来。
@@ -293,6 +309,8 @@ app/src/main/java/com/audiofang/app/
 ├── Favorites.kt           收藏夹：多收藏归属、重命名/删除、失效项清理（存 Prefs.favJson）
 ├── AudioFx.kt             系统均衡器 + 低音/环绕：预设曲线按频段中心频率插值，可命名保存
 ├── SoundActivity.kt       音效设置页：预设 + 逐段滑杆 + 自定义档位管理
+├── BinauralAudioProcessor.kt 双耳 crossfeed：低通遮挡 + 全通去梳 + ITD 延迟，0 强度逐样本透传
+├── Binaural.kt            空间感强度的进程内交接点（界面主线程写、播放器线程读）
 ├── CoverStore.kt          封面抓取与本地缓存 + 喂给 Media3 的 BitmapLoader
 ├── AudioNotifier.kt       自绘播放通知：封面 + 进度条 + 按钮，绕开 Media3 默认通知不画这些的限制
 ├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
@@ -531,7 +549,14 @@ media3-session 1.4.1 的 `classes.jar` 内没有任何 `ProgressStyle`/`setProgr
 
 ### 21. 通知栏做不到"拖动"，以及三个静默失效的单位/结构坑
 
-**通知进度只能点按，不能拖动。** `RemoteViews` 的交互能力只有
+**（v1.5.9 更正）通知进度线是系统画的，不是应用画的。**
+上一版据此断言「任何应用都无法在通知里拖动进度」，前半句成立、后半句错：
+别的音乐应用能拖，是因为那条滑条由 SystemUI 按 `MediaSession` 的周期位置上报绘制，
+拖动事件直接回到会话；应用自绘的 RemoteViews 既拿不到拖动事件，
+在部分 ROM（含 OriginOS）还会被整层丢弃 —— v1.5.7/1.5.8 就走错了这条路。
+正确做法与本轮踩坑清单见第 22 条。
+
+> 原结论存档备查： `RemoteViews` 的交互能力只有
 `setOnClickPendingIntent`（以及集合类控件的点击），触摸按下/移动/抬起不会跨进程送到应用，
 Android 也没有给通知暴露任何 seek 回调。系统媒体卡片上偶尔见到的可拖进度线，
 是 SystemUI 自己按 MediaSession 画的，应用无从参与，ROM 不实现就没有。
@@ -563,6 +588,44 @@ Android 也没有给通知暴露任何 seek 回调。系统媒体卡片上偶尔
 > 排查这类问题的通用做法：能读 SDK 就读 `android.jar` 拿签名，能实测就实测，
 > 不要凭印象写 API 名——本版有三次编译失败就是栽在"以为存在"的成员上。
 
+### 22. 通知栏交回系统卡片，以及四个只能靠 javap 和仿真发现的坑
+
+v1.5.9 的通知策略反转（原因见第 21 条更正）。落地时四个 API 事实与记忆里想的不一样，
+全部靠 `javap` 读 media3 1.4.1 字节码确认：
+
+- `MediaSessionService` **没有** `onCustomCommand`，它在 `MediaSession.Callback` 上，
+  要用 `MediaSession.Builder.setCallback()` 挂进去；回调里的字段名是 `customAction`。
+- `CommandButton.Builder` **没有** `setCustomCommand`，只有
+  `setSessionCommand(SessionCommand(action, Bundle))`。
+- 进度线开关是 `MediaSession.Builder.setPeriodicPositionUpdateEnabled(true)`；
+  不开时系统卡片的滑条一直停在 0:00 —— 这就是「进度条不动」的直接原因。
+- `Player` 只有 `COMMAND_SEEK_TO_PREVIOUS` / `COMMAND_SEEK_TO_NEXT`（不存在 `COMMAND_SKIP_TO_*`）；
+  `MediaMetadata` 不存在 `PICTURE_TYPE_MEDIA_ART`，封面用 `PICTURE_TYPE_FRONT_COVER`。
+
+**封面必须内联字节**：通知与锁屏由 `system_server` 渲染，它没有权限打开本应用私有目录里的
+`file://`；换成 `content://` 还要处理跨进程授权。直接把 JPEG 塞进
+`MediaMetadata.setArtworkData()` 最稳，代价是必须自己压小（本版最长边 256、JPEG 质量 70，
+典型 10~20KB），否则有撑爆 Binder 事务的风险。同时要给 `setDurationMs()`，
+否则系统卡片没有进度量程。
+
+**音效侧两个必须靠数值仿真才能发现的缺陷**（把 Kotlin 逐行移植成 Python 跑信号测试才抓出来）：
+
+- **一阶全通极点落在 −1**：写成 `y = (x - a·y_prev) + a·(x - y_prev)` 化简后是
+  `y[n] = 1.5x[n] - y[n-1]`，极点 −1 属临界不稳定，实测是一条永不衰减的奈奎斯特交替振荡
+  （±2298、约 22kHz、满量程 7%），恰好毁掉「声底纯净」。正确形式是
+  `y[n] = a·x[n] + x[n-1] - a·y[n-1]`（极点 −a，稳定衰减）；修复后仿真中 520 样本后的
+  残余能量比从 0.04364 降到 **0.00000**。
+- **延迟线左右接反、右耳抽头未延迟**：`fedL`（源自右声道）被写进 `delayR`，
+  且右耳读的是未延迟的当前值，结果是两耳各听到自己的延迟副本，crossfeed 实际为零
+  （仿真：右声道单侧冲击在左耳 RMS=0）。改为同名对应、两耳对称读延迟抽头后：
+  ITD 实测 442 样本（设计 441）、高频/低频馈入比 0.290（头部遮挡 ILD 成立）、
+  level=0 时逐样本透传。
+
+> 通用教训：单位换算（毫赫、毫贝）、递推极点位置、通道对应关系这三类错误
+> **既不报错也不崩溃，只会让功能静默地不存在**。能静态检查的一律钉进
+> `tools/test_player_manifest.py`（现 57 项），不能静态检查的写数值仿真跑信号，
+> 不要用「看起来对」替代证据。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -575,9 +638,8 @@ Android 也没有给通知暴露任何 seek 回调。系统媒体卡片上偶尔
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知栏进度只能点按定位，不能拖动**：见第五节第 21 条，这是 RemoteViews 的能力边界，
-   不是实现缺陷；精确拖拽用 App 内播放页的进度条。个别系统若忽略自定义视图，
-   仍会退化为标准媒体卡片（有按钮、无进度条）。
+6. **通知栏进度线由系统绘制**：见第五节第 21、22 条。本版已打开会话周期位置上报并内联封面，
+   但是否给出可拖滑条仍取决于 ROM 的媒体卡片实现；App 内播放页的进度条始终可精确拖拽。
 10. **音效频段数取决于引擎**：`DynamicsProcessing` 可用时固定 15 段；只有它不可用时才退回系统
    `Equalizer`（段数由厂商决定，本机 5 段）。界面状态行会显示实际生效的引擎，避免误判。
 7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
@@ -596,7 +658,7 @@ Android 也没有给通知暴露任何 seek 回调。系统媒体卡片上偶尔
 |---|---|---|
 | `app/src/main/java/...` | 是 | 全部 Kotlin 源码 |
 | `app/src/main/res/layout` | 是 | 6 个界面布局（含播放页 `page_player.xml`） |
-| `app/src/main/res/xml` | 是 | FileProvider 路径白名单（只暴露 `cacheDir/update/`） |
+| `app/src/main/res/xml` | 是 | FileProvider 路径白名单（`cacheDir/update/` 与 `cacheDir/covers/`） |
 | `app/src/main/res/values`、`values-night` | 是 | 主题、文字样式与深浅两套配色（**深色模式的核心**） |
 | `app/src/main/res/drawable` | 是 | 图标图层矢量（背景渐变 / 波形前景 / monochrome） |
 | `app/src/main/res/mipmap-*` | 是 | 自适应图标装配 + 五档密度位图兜底 |
