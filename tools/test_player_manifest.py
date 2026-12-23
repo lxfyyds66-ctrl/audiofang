@@ -344,10 +344,10 @@ def main():
           "v1.6.6 算完 real 仍用原始 url 发请求，归一化等于没生效")
     check("http 图床升级 https",
           'u.startsWith("http://")' in cs7 and "hdslb.com" in cs7,
-          "B站 pic 常以 http:// 开头")
+          "targetSdk 34 未开明文流量，http 图必须升 https 才取到")
     check("手工跟随跨协议跳转",
           "instanceFollowRedirects = false" in cs7 and 'getHeaderField("Location")' in cs7,
-          "HttpURLConnection 不跟 http 到 https 的跳转，而 B站图床正是这么跳")
+          "跟随跳转只是健壮性；B站真因是明文流量被系统默认禁止，见第 30 条")
     check("小图标用 app 图标", "appIconBitmap()?.let { ic ->" in an7 and "silhouetteBitmap" not in an7,
           "用户要求卡片首行与桌面应用图标一致")
     check("通知无冗余计数字段", "seq" not in an7 and "latest" not in an7,

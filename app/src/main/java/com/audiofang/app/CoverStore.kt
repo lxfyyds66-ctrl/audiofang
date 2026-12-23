@@ -126,9 +126,12 @@ object CoverStore {
     /**
      * 取字节。
      *
-     * 两处必须自己处理：
+     * 两处必须自己处理（真因经实测确认，见 README 第五节第 30 条）：
      * 1) 只能用 normalize 之后的地址发请求 —— 上一版算完 real 却仍传原始 url，
-     *    归一化等于没生效，B站 http:// 开头的 pic 必然失败；
+     *    归一化等于没生效。而 normalize 现在会把 hdslb/bilibili 的 http 升成 https，
+     *    因为 targetSdk 34 且清单未开 usesCleartextTraffic，Android 9 起系统默认
+     *    禁止明文流量，http:// 的图在真机上必抛 cleartext 异常（沙箱里却能 200，
+     *    所以这个 bug 只在手机上出现，也正是"只有 B站没封面"的原因）；
      * 2) HttpURLConnection.instanceFollowRedirects **不跨协议**跟随 http→https，
      *    而 B站图床正是这么跳的，所以手工跟随（上限 3 跳防环）。
      */
