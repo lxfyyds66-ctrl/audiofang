@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.1**（versionCode 44）
+当前版本：**v1.6.2**（versionCode 45）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.1/audiofang-v1.6.1-arm64.apk>
 - **v1.6.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.0/audiofang-v1.6.0-arm64.apk>
 - **v1.5.9 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.9/audiofang-v1.5.9-arm64.apk>
 - **v1.5.8 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.8/audiofang-v1.5.8-arm64.apk>
@@ -24,27 +25,34 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.1（当前版本，待 CI 发布）
+### v1.6.2（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.1-arm64.apk` |
+| 文件名 | `audiofang-v1.6.2-arm64.apk` |
 | 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 @SIZE@ 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.1 按用户实测反馈做三件事：
-> ① **音效全部收回应用内软件实现**——`EqAudioProcessor` 做 10 段 RBJ peaking 双二阶
-> （31.5Hz~16kHz，Q=1.1，±12dB），`BinauralAudioProcessor` 做 crossfeed 双耳渲染，
-> 依次注入 `MediaCodecAudioRenderer`；彻底弃用 `DynamicsProcessing` / `Equalizer` /
-> `BassBoost` / `Virtualizer`，因为 v1.6.0 实测厂商效果器**构造成功、界面显示已生效、
-> 推满滑杆却听不出任何变化**；
-> ② **通知进度线改为服务每秒对同一 notificationId 直投**（`AudioNotifier.push()` +
-> Media3 重投双保险），不再依赖 ROM 是否重建通知；
-> ③ 通知里的 ±15 秒由图标改成直接写 `-15s` / `+15s` 的文字按钮，并按要求取消封面位。
+> v1.6.2 按用户要求做两件事：
+> ① **移除自研软件双二阶均衡器，改用系统 `DynamicsProcessing`（API 28+）的 PreEq 阶段**，
+> 并且加了运行时报错自检：用参数含义唯一的 `Channel` 构造显式声明架构，
+> 创建后回读 `config.isPreEqInUse()/getPreEqBandCount()`，写入后再回读段增益，
+> 把结论直接显示在音效页（还带一个「自检」按钮）。
+> ② **通知进度改为由系统渲染**：`NotificationCompat.setProgress(max, progress, false)`
+> + `MediaStyle` 会话位置上报，自绘区只留时间与 `-15s` / `+15s` 文字按钮。
+> 同时修掉一个会让进度永远不动的取值 bug（见第 25 条）。
 > 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+
+### v1.6.1
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.1-arm64.apk` |
+| 大小 | 89,738,063 字节（约 85.6 MiB） |
+| SHA-256 | `b762d069a51ab70f08872cc9ac3a2a15f6671d8dda8d6835d30bc08d42a19ac3` |
 
 ### v1.6.0
 
@@ -230,7 +238,10 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知栏（v1.6.1）：自绘内容视图为**标题 + 进度条 + 时间 + 五个按钮**，其中 ±15 秒直接写成
+- 通知栏（v1.6.2）：进度由**系统渲染**——`NotificationCompat.setProgress(durationMs, position, false)`
+  配合 `MediaStyle` + 会话周期位置上报；自绘区只保留时间与 `-15s` / `+15s` 文字按钮。
+  副标题带当前播放位置（播放中/已暂停 + 时间），这样从截图就能判断通知到底有没有被重投。
+  v1.6.1 自绘进度条的描述保留备查：自绘内容视图为**标题 + 进度条 + 时间 + 五个按钮**，其中 ±15 秒直接写成
   `-15s` / `+15s` 文字按钮（图标版被反馈看不懂），并按要求取消封面位，宽度让给标题。
   进度刷新由服务 ticker 每秒双投：`onUpdateNotification(session)` + `AudioNotifier.push()`
   直投同一 notificationId，因此进度线不再依赖 ROM 是否重建通知（v1.6.0 就是卡在这里）；
@@ -249,7 +260,14 @@ sha256sum audiofang-v1.5.2-arm64.apk
   注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
   所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
   精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
-- 音效实现（v1.6.1）：均衡器与空间感**全部改为应用内软件 DSP**，厂商效果器一律弃用。
+- 音效实现（v1.6.2）：均衡器改用系统 `DynamicsProcessing` 的 **PreEq 阶段**，
+  自研双二阶 `EqAudioProcessor` 已删除。为避免再次出现"以为生效其实没生效"：
+  架构用参数含义唯一的 `Channel(inputGain, preEqInUse, preEqBandCount, mbcInUse, mbcBandCount,
+  postEqInUse, postEqBandCount, limiterInUse)` 显式声明；创建后回读 `config.isPreEqInUse()`
+  与 `getPreEqBandCount()`；写入增益后再回读某一段的 gain 与期望值比对；
+  段数按 15 → 10 → 5 试探设备接受的第一个；结论显示在音效页状态行并有「自检」按钮。
+  空间感仍是自研 `BinauralAudioProcessor`（crossfeed）。
+- 音效实现（v1.6.1，已被本版取代）：均衡器与空间感**全部改为应用内软件 DSP**，厂商效果器一律弃用。
   `EqAudioProcessor` 为 10 段 RBJ peaking 双二阶（31.5/63/125/250/500/1k/2k/4k/8k/16kHz，
   Q=1.1，±12dB，系数按 a0 归一，仅在增益或采样率变化时重算），
   `BinauralAudioProcessor` 为 crossfeed 双耳渲染，注入顺序是先均衡后空间。
@@ -356,7 +374,7 @@ app/src/main/java/com/audiofang/app/
 ├── SoundActivity.kt       音效设置页：预设 + 逐段滑杆 + 自定义档位管理
 ├── BinauralAudioProcessor.kt 双耳 crossfeed：低通遮挡 + 全通去梳 + ITD 延迟，0 强度逐样本透传
 ├── Binaural.kt            空间感强度的进程内交接点（界面主线程写、播放器线程读）
-├── EqAudioProcessor.kt    软件参量均衡器：10 段 RBJ peaking 双二阶 + Eq 状态对象 + int16 限幅
+├── AudioFx.kt             音效总控：DynamicsProcessing PreEq + 回读自检 + 预设曲线与自定义档位
 ├── CoverStore.kt          封面抓取与本地缓存 + 喂给 Media3 的 BitmapLoader
 ├── AudioNotifier.kt       自绘播放通知：封面位图 + 进度条 + 五个按钮（含 ±15 秒），并保留 MediaStyle 会话
 ├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
@@ -687,7 +705,15 @@ v1.6.0 的两个"HIFI 不见了 / 预设少几个"其实都是同一类问题：
 > `tools/test_player_manifest.py`（现 57 项），不能静态检查的写数值仿真跑信号，
 > 不要用「看起来对」替代证据。
 
-### 24. 厂商效果器会假生效，音效必须自研且能数值验证
+### 24. （已被第 25 条更正）厂商效果器会假生效，音效必须自研且能数值验证
+
+> **更正**：本条当时把 v1.6.0 均衡器无声的原因归为"厂商 `AudioEffect` 创建成功但不处理信号"。
+> 复核后这个结论**站不住**：`DynamicsProcessing$Config$Builder` 只有一个 9 参构造，
+> Android 官方文档与 .NET 绑定对第 3/5 位的命名并不一致
+> （`useInputFader/useEq` vs `preEqInUse/mbcInUse`），而我按前者的理解传参、
+> 又把增益写进 PreEq，属于**我自己把架构配错了**，且 `runCatching` 把异常咽进了 logcat。
+> 软件双二阶的仿真结论仍然有效，但"厂商效果器不可信"这句不是由那次实验证明的。
+> 正确做法见第 25 条与 v1.6.2 的实现。
 
 v1.6.0 的均衡器走 `DynamicsProcessing` 预均衡 15 段：构造没抛异常、
 `setPreEqAllChannelsTo` 也没报错，界面状态行还显示"DynamicsProcessing 预均衡 15 段"，
@@ -722,6 +748,26 @@ companion 里 `const val BANDS = Eq.FREQS.size` 不是编译期常量，必须�
 > 注意它只检查代码行——上一版我拿整文件做子串匹配，结果注释里那句
 > "不再使用 DynamicsProcessing" 自己把自己的检查判成失败。
 
+### 25. 通知进度不动的两个真因，以及"没报错"不能当证据
+
+用户连续两版反馈"通知栏进度条不会动"。第一版我归因于 ROM 忽略自绘视图，v1.6.1 改成每秒直投
+同一 notificationId 后仍然不动——说明归因错了，真正的两个原因都在自己代码里：
+
+1. **时长取到 -1 就把进度归零**。`player.duration` 在 Media3 里可能是 `C.TIME_UNSET`(-1)，
+   我写的 `if (dur > 0) ... else 0` 让 max 退回 100、progress 恒为 0，进度条自然纹丝不动。
+   现在三级兜底：`player.duration` → `player.contentDuration` → `MediaMetadata.durationMs`。
+2. **自绘进度条本就不该由应用画**。RemoteViews 里的 `ProgressBar` 只在通知被重投那一刻更新，
+   而系统对前台服务通知的重投频率有限制；正确做法是把进度交给平台字段
+   `setProgress(max, progress, false)` 与 `MediaStyle` 的会话位置上报，由 SystemUI 绘制。
+
+顺带一个可观测性设计：通知副标题写入当前播放位置（播放中 / 已暂停 + 时间）。
+这样下次再出现"不动"，从截图就能区分是**应用没重投**还是**系统没刷新**，不用再靠猜。
+
+> **教训（这条比前面所有技术细节都重要）**：连续两轮我把"接口调用没抛异常"当成"功能生效"的证据，
+> 结果 v1.6.0 误判厂商效果器、v1.6.1 误判通知刷新。现在凡是"看不见摸不着"的链路，
+> 都要留下设备自证的读数：DP 回读段增益并显示在界面，通知在副标题里带位置。
+> 拿不到回读证据的实现，不要写进发布说明。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -734,15 +780,16 @@ companion 里 `const val BANDS = Eq.FREQS.size` 不是编译期常量，必须�
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知栏自绘仍受 ROM 支配，但进度已改为应用侧直投**：见第五节第 21—24 条。
-   v1.6.1 服务每秒对同一 notificationId 直投一次，进度线不再停在旧快照；
-   若某 ROM 仍忽略自绘内容视图，通知会退回最简卡片，此时精确拖拽用 App 内播放页进度条。
+6. **通知进度改由系统渲染**：见第五节第 25 条。v1.6.2 用平台 `setProgress` + 会话位置上报，
+   自绘区只留时间与 ±15 秒；若某 ROM 仍不刷新进度，App 内播放页的进度条始终可用。
+11. **均衡器是否生效需在设备上看自检结论**：v1.6.2 起音效页状态行会显示
+    `DynamicsProcessing PreEq N 段｜回读 bX 期望+Y 实得+Z ✓/✗`。
+    出现 ✗ 或"创建失败"说明该机的 DP 实现不可用，此时界面会直说，不再假装生效。
 7. **音效链路不走 offload**：为保证软件均衡器与双耳渲染确定生效，音频走
    `MediaCodecAudioRenderer` 的软件处理路径，功耗略高于系统旁路——
    这是"效果可验证"与"省电"之间的主动取舍。
-10. **音效频段固定 10 段、与设备无关**：v1.6.1 起均衡器由应用内双二阶实现，
-   中心频率与增益范围都是本应用定义的常量，不再随厂商实现变化；
-   界面状态行显示的 `软件参量均衡器 10 段 + 双耳渲染` 即真实链路。
+10. **音效频段数取决于设备接受的 DP 架构**：v1.6.2 起按 15 → 10 → 5 试探，
+    以 `config.getPreEqBandCount()` 回读结果为准，界面显示实际段数。
 7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
 8. **收藏以 MediaStore id 记录**：删掉文件再重新转换会得到新的 id，收藏关系不会自动跟过去。
 9. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
