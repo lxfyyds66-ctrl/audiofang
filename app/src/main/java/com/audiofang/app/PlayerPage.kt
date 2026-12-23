@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -54,6 +55,8 @@ class PlayerPage(
     private val btnPlayPause: ImageButton = root.findViewById(R.id.btnPlayPause)
     private val btnPrev: ImageButton = root.findViewById(R.id.btnPrev)
     private val btnNext: ImageButton = root.findViewById(R.id.btnNext)
+    private val collectionRow: LinearLayout = root.findViewById(R.id.collectionRow)
+    private val collectionScroll: View = root.findViewById(R.id.collectionScroll)
 
     private var controller: MediaController? = null
     private var connecting = false
@@ -62,6 +65,7 @@ class PlayerPage(
     private var all: List<AudioLibrary.AudioItem> = emptyList()
     private var shown: List<AudioLibrary.AudioItem> = emptyList()
     private var filter = AudioLibrary.ALL
+    private var collection: String? = null
     private var loading = false
 
     private val adapter = RowAdapter()
@@ -193,13 +197,116 @@ class PlayerPage(
             val data = withContext(Dispatchers.IO) { AudioLibrary.list(activity) }
             all = data
             loading = false
+            withContext(Dispatchers.IO) { Favorites.prune(data.map { it.id }.toSet()) }
             render()
         }
     }
 
     private fun render() {
-        shown = if (filter == AudioLibrary.ALL) all else all.filter { it.platform == filter }
+        shown = when (filter) {
+            AudioLibrary.ALL -> all
+            AudioLibrary.FAV -> {
+                val ids = Favorites.idsIn(collection)
+                all.filter { it.id in ids }
+            }
+            else -> all.filter { it.platform == filter }
+        }
+        collectionScroll.visibility = if (filter == AudioLibrary.FAV) View.VISIBLE else View.GONE
+        if (filter == AudioLibrary.FAV) renderCollections()
         adapter.notifyDataSetChanged()
+    }
+
+    /** 二级收藏夹：全部收藏 + 用户自建名称 + 「新建」入口。 */
+    private fun renderCollections() {
+        collectionRow.removeAllViews()
+        val d = activity.resources.displayMetrics.density
+        fun mk(label: String, on: Boolean, act: () -> Unit) = Button(activity).apply {
+            text = label
+            textSize = 11f
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            setPadding((10 * d).toInt(), 0, (10 * d).toInt(), 0)
+            UiTheme.roundButton(this)
+            setTextColor(ContextCompat.getColor(
+                activity, if (on) R.color.af_brand else R.color.af_text_body))
+            setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (6 * d).toInt() }
+            setOnClickListener { act() }
+        }
+        collectionRow.addView(mk("全部收藏", collection == null) { collection = null; render() })
+        Favorites.allNames().forEach { name ->
+            collectionRow.addView(mk(name, name == collection) { collection = name; render() })
+        }
+        collectionRow.addView(mk("＋新建", false) { createCollection() })
+    }
+
+    private fun createCollection() {
+        val box = EditText(activity).apply {
+            hint = "收藏夹名称（不超过 24 字）"
+            maxLines = 1
+            UiTheme.input(this)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("新建收藏夹")
+            .setView(box)
+            .setPositiveButton("创建") { _, _ ->
+                val n = box.text.toString().trim()
+                if (Favorites.create(n)) { collection = n; render() }
+                else Toast.makeText(activity, "创建失败：名字为空、过长或已存在", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 长按：把这条音频加入/移出某个收藏夹。 */
+    private fun askFavorite(item: AudioLibrary.AudioItem) {
+        val cols = Favorites.allNames()
+        val already = Favorites.belonging(item.id)
+        val labels = ArrayList<String>()
+        cols.forEach { labels += (if (item.id in Favorites.idsIn(it)) "移出「" else "加入「") + it + "」" }
+        labels += "新建收藏夹"
+        if (already.isNotEmpty()) labels += "从所有收藏夹移除"
+        AlertDialog.Builder(activity)
+            .setTitle(item.title)
+            .setItems(labels.toTypedArray()) { _, which ->
+                val pick = labels[which]
+                when {
+                    pick == "新建收藏夹" -> createCollectionThenFavorite(item)
+                    pick == "从所有收藏夹移除" -> { Favorites.removeFromAll(item.id); render() }
+                    pick.startsWith("加入") -> {
+                        val name = pick.removePrefix("加入「").removeSuffix("」")
+                        Favorites.toggle(name, item.id); render()
+                    }
+                    pick.startsWith("移出") -> {
+                        val name = pick.removePrefix("移出「").removeSuffix("」")
+                        Favorites.toggle(name, item.id); render()
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun createCollectionThenFavorite(item: AudioLibrary.AudioItem) {
+        val box = EditText(activity).apply { hint = "收藏夹名称"; maxLines = 1; UiTheme.input(this) }
+        AlertDialog.Builder(activity)
+            .setTitle("新建并收藏")
+            .setView(box)
+            .setPositiveButton("创建") { _, _ ->
+                val n = box.text.toString().trim()
+                if (!Favorites.create(n)) {
+                    Toast.makeText(activity, "名字为空、过长或已存在", Toast.LENGTH_SHORT).show()
+                } else {
+                    Favorites.toggle(n, item.id)
+                    filter = AudioLibrary.FAV; collection = n
+                    buildChips(); render()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun buildChips() {
@@ -209,8 +316,11 @@ class PlayerPage(
             AudioLibrary.BILI to "B站",
             AudioLibrary.DOUYIN to "抖音",
             AudioLibrary.YOUTUBE to "油管",
-            AudioLibrary.EXTRACT to "本地提取"
+            AudioLibrary.EXTRACT to "提取",
+            AudioLibrary.FAV to "收藏"
         )
+        filterRow.removeAllViews()
+        val gap = (4 * activity.resources.displayMetrics.density).toInt()
         for ((key, label) in specs) {
             val b = Button(activity).apply {
                 text = label
@@ -218,12 +328,17 @@ class PlayerPage(
                 minWidth = 0
                 isAllCaps = false
                 minimumWidth = 0
-                setPadding(18, 0, 18, 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = 6 }
+                setPadding(0, 0, 0, 0)
+                // 等宽 weight=1 铺满整行，内容居中
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = if (key == AudioLibrary.ALL) 0 else gap
+                }
                 UiTheme.roundButton(this)
-                setOnClickListener { filter = key; render() }
+                setOnClickListener {
+                    filter = key
+                    if (key != AudioLibrary.FAV) collection = null
+                    buildChips(); render()
+                }
             }
             chipStyle(b, key == filter)
             filterRow.addView(b)
@@ -235,6 +350,7 @@ class PlayerPage(
         val idle = ContextCompat.getColor(activity, R.color.af_text_secondary)
         b.setTextColor(if (selected) active else idle)
         b.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        b.alpha = if (selected) 1f else 0.85f
     }
 
     // ---------------- 播放与删除 ----------------
@@ -290,6 +406,8 @@ class PlayerPage(
                 if (c != null && c.currentMediaItem?.mediaId == item.id.toString()) {
                     c.pause()
                 }
+                Favorites.removeFromAll(item.id)
+                CoverStore.delete(activity, CoverStore.keyFor(item.platform, item.title))
                 all = all.filterNot { it.id == item.id }
                 render()
                 Toast.makeText(activity, "已删除", Toast.LENGTH_SHORT).show()
@@ -297,12 +415,16 @@ class PlayerPage(
         }
     }
 
-    private fun AudioLibrary.AudioItem.toMediaItem(): MediaItem =
-        MediaItem.Builder()
+    private fun AudioLibrary.AudioItem.toMediaItem(): MediaItem {
+        val mb = MediaMetadata.Builder().setTitle(title)
+        // 封面是转换时顺手存下的本地文件；老版本转的历史文件没有，留空由系统占位
+        CoverStore.localUri(activity, CoverStore.keyFor(platform, title))?.let { mb.setArtworkUri(it) }
+        return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(uri)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+            .setMediaMetadata(mb.build())
             .build()
+    }
 
     // ---------------- 行视图 ----------------
 
@@ -320,7 +442,8 @@ class PlayerPage(
             }
             val title = TextView(parent.context).apply {
                 textSize = 14f
-                maxLines = 2
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 UiTheme.body(this)
             }
             val meta = TextView(parent.context).apply {
@@ -330,12 +453,16 @@ class PlayerPage(
             }
             texts.addView(title)
             texts.addView(meta)
+            // 固定宽度的右列：图标不再"跟着文件名跑"，所有行右缘对齐且离屏幕边有留白
             val del = ImageButton(parent.context).apply {
                 setContentDescription("删除该音频")
                 setImageResource(R.drawable.ic_delete)
                 setBackgroundResource(android.R.color.transparent)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                setPadding((12 * d).toInt(), (8 * d).toInt(), 0, (8 * d).toInt())
+                setPadding(0, (8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt())
+                layoutParams = LinearLayout.LayoutParams((40 * d).toInt(), (32 * d).toInt()).apply {
+                    marginEnd = (2 * d).toInt()
+                }
             }
             row.addView(texts)
             row.addView(del)
@@ -353,6 +480,11 @@ class PlayerPage(
                     java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
                         .format(java.util.Date(item.dateAddedSec * 1000))
             h.itemView.setOnClickListener { playAt(h.bindingAdapterPosition) }
+            h.itemView.setOnLongClickListener {
+                val i = h.bindingAdapterPosition
+                if (i in shown.indices) askFavorite(shown[i])
+                true
+            }
             h.del.setOnClickListener {
                 val i = h.bindingAdapterPosition
                 if (i in shown.indices) confirmDelete(shown[i])

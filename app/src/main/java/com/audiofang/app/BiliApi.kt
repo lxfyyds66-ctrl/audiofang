@@ -22,7 +22,7 @@ object BiliApi {
     class ApiError(msg: String) : Exception(msg)
 
     data class Page(val page: Int, val part: String, val cid: Long, val duration: Long)
-    data class VideoInfo(val bvid: String, val title: String, val pages: List<Page>)
+    data class VideoInfo(val bvid: String, val title: String, val pages: List<Page>, val pic: String = "")
     data class Track(
         val id: Int,
         val kind: String, // flac / m4a / mp4
@@ -122,7 +122,7 @@ object BiliApi {
             pages += Page(o.optInt("page", i + 1), o.optString("part"), o.optLong("cid"), o.optLong("duration"))
         }
         if (pages.isEmpty()) throw ApiError("没有拿到分P信息（可能是付费/受限内容）")
-        return VideoInfo(d.optString("bvid"), d.optString("title"), pages)
+        return VideoInfo(d.optString("bvid"), d.optString("title"), pages, d.optString("pic", ""))
     }
 
     fun playurl(bvid: String, cid: Long): List<Track> {

@@ -28,6 +28,20 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getInt("themeMode", 0) else 0
         set(v) { sp.edit().putInt("themeMode", v).apply() }
 
+    /** 收藏数据：JSON 字符串，形如 {"cols":[{"n":"通勤","ids":[12,31]}]}。 */
+    var favJson: String
+        get() = if (::sp.isInitialized) sp.getString("favJson", "") ?: "" else ""
+        set(v) { sp.edit().putString("favJson", v).apply() }
+
+    /** 音效：当前生效的档位名 + 已保存的自定义档位 JSON 列表。 */
+    var soundActive: String
+        get() = if (::sp.isInitialized) sp.getString("soundActive", "原声") ?: "原声" else "原声"
+        set(v) { sp.edit().putString("soundActive", v).apply() }
+
+    var soundCustom: String
+        get() = if (::sp.isInitialized) sp.getString("soundCustom", "") ?: "" else ""
+        set(v) { sp.edit().putString("soundCustom", v).apply() }
+
     var dyCookie: String
         get() = if (::sp.isInitialized) sp.getString("dyCookie", "") ?: "" else ""
         set(v) { sp.edit().putString("dyCookie", v).apply() }

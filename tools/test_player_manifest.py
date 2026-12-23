@@ -112,6 +112,48 @@ def main():
           re.search(r"try\s*\{[\s\S]{0,200}SessionToken\(", pp) is not None,
           "SessionToken 解析失败是同步抛的，不包起来就是一次闪退")
 
+    # ---- v1.5.6 新增断言 ----
+    check("SoundActivity registered",
+          any((s0.get(AND + "name") or "").endswith(".SoundActivity")
+              for s0 in app.iter("activity")), "音效设置页没注册，startActivity 会 ActivityNotFound")
+
+    dr = os.path.join(SRC, "res", "drawable")
+    for need in ("ic_star.xml", "ic_tab_home.xml", "ic_delete.xml"):
+        check("drawable/%s exists" % need, os.path.exists(os.path.join(dr, need)), need)
+
+    pp = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                 encoding="utf-8").read()
+    lay = io.open(os.path.join(SRC, "res", "layout", "page_player.xml"), encoding="utf-8").read()
+    check("filter chips fill row with weights",
+          "ViewGroup.LayoutParams.WRAP_CONTENT, 1f)" in pp.replace(
+              "LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)",
+              "ViewGroup.LayoutParams.WRAP_CONTENT, 1f)") or "WRAP_CONTENT, 1f)" in pp,
+          "标签未用 weight 均分，不会铺满整行")
+    check("filterRow is not inside HorizontalScrollView",
+          "filterRow" in lay and lay.index("filterRow") < lay.find("collectionScroll"),
+          "筛选行还在滚动容器里，无法均分铺满")
+    check("delete icon in fixed right column", "(40 * d).toInt()" in pp, "删除图标没有固定列宽")
+    check("favorites persisted in Prefs",
+          "favJson" in io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                               encoding="utf-8").read(), "收藏没有持久化字段")
+
+    fx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                 encoding="utf-8").read()
+    # BassBoost/Virtualizer 的 setter 是 setStrength，getter 才叫 getRoundedStrength，
+    # 名字不对称，Kotlin 合成不出属性（实测编译报 Unresolved reference）
+    check("audiofx uses setStrength()", "setStrength(" in fx and "bassBoostRoundedStrength =" not in fx,
+          "用了不存在的属性名，编不过")
+    check("fx attached to player session",
+          "player.audioSessionId" in io.open(
+              os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+              encoding="utf-8").read(),
+          "音效没挂到播放器的 audioSessionId，改了不会有效果")
+
+    svc = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("session has custom BitmapLoader", "setBitmapLoader(" in svc,
+          "本地封面 file:// 需要自定义 loader，否则通知栏大图标取不到")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

@@ -45,6 +45,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".SoundActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".DouyinLoginActivity"
             android:exported="false" />
 

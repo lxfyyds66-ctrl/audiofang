@@ -182,12 +182,15 @@ object DouyinApi {
         }
         if (vid == null) throw ApiError("无法解析视频ID")
         var parsed: Pair<String, String>? = null
+        var cover: String? = null
         for (i in 1..3) {
             val (_, _, body) = fetch("https://www.iesdouyin.com/share/video/$vid/")
-            parsed = routerData(body)?.let { extractFromRouter(it) }
-            if (parsed != null) break
+            val router = routerData(body)
+            parsed = router?.let { extractFromRouter(it) }
+            if (parsed != null) { cover = firstCoverUrl(router); break }
             Thread.sleep(2000)
         }
+        cover?.let { covers[vid] = it }
         val (mediaUrl, title) = parsed ?: throw ApiError("解析失败（分享页未返回视频数据）。若 Cookie 缺失或过期，请在首页「抖音Cookie」里更新后重试")
         return Triple(vid, mediaUrl, title)
     }
@@ -211,6 +214,28 @@ object DouyinApi {
             }
             is JSONArray -> for (i in 0 until node.length()) walkAweme(node.opt(i), out, info)
         }
+    }
+
+    /** 解析时顺手记下的封面地址，下载成功后由 DouyinDownloader 取走并落盘。 */
+    private val covers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun takeCover(vid: String): String? = covers.remove(vid)
+
+    /** 在 _ROUTER_DATA 里找第一个像图片地址的 cover 字段；找不到返回 null，不抛。 */
+    private fun firstCoverUrl(node: Any?, depth: Int = 0): String? {
+        if (depth > 14 || node == null) return null
+        if (node is JSONObject) {
+            for (k in node.keys()) {
+                if (!k.contains("cover", true) && !k.contains("video_img", true)) continue
+                val v = node.opt(k)
+                if (v is String && v.startsWith("http")) return v
+            }
+            for (k in node.keys()) {
+                firstCoverUrl(node.opt(k), depth + 1)?.let { return it }
+            }
+        } else if (node is JSONArray) {
+            for (i in 0 until minOf(8, node.length())) firstCoverUrl(node.opt(i), depth + 1)?.let { return it }
+        }
+        return null
     }
 
     private fun findKey(node: Any?, names: List<String>): Any? {

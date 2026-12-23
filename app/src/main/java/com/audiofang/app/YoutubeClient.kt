@@ -58,6 +58,7 @@ object YoutubeClient {
         val audioSize: Long = 0L,
         val audioFmt: String = "",
         val audioCodec: String = "",
+        val thumbnail: String = "",
         val success: Boolean, val error: String?
     )
     
@@ -97,6 +98,7 @@ object YoutubeClient {
                 audioSize = best?.size ?: 0L,
                 audioFmt = best?.fmtId ?: "",
                 audioCodec = best?.codec ?: "",
+                thumbnail = json.optString("thumbnail", json.optString("image", "")),
                 success = true, error = null
             )
         } catch (e: Exception) {
@@ -326,6 +328,8 @@ object YoutubeClient {
                     out.delete()
                     if (saved == null) { update(taskId, title, "失败", 0, "写入下载目录失败"); continue }
                     Prefs.markDone("yt:" + vid)
+                    if (info.thumbnail.isNotBlank())
+                        CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.YOUTUBE, title), info.thumbnail)
                     update(taskId, title, "完成", 100, "已保存到 $relDir/$saved（纯音频 " + realCodec + "）")
                     ok++
                 } catch (e: Exception) {

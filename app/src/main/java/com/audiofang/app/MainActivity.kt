@@ -105,6 +105,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnVersionUpdate).setOnClickListener { versionAction() }
+        findViewById<Button>(R.id.btnOpenSound).setOnClickListener {
+            startActivity(Intent(this, SoundActivity::class.java))
+        }
 
         TaskStore.onUpdate(listener)
         intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
@@ -203,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnTheme).text = UiTheme.label()
         engineStatus.text = runCatching { "yt-dlp 引擎 " + YoutubeClient.engineVersion(this) }
             .getOrDefault("yt-dlp 引擎未就绪，点「检测」重试")
+        soundStatusText()
         if (!checking && !downloading) {
             versionStatus.text = UpdateManager.buildLabel(this) +
                     if (readyApk?.exists() == true) "（安装包已就绪）" else "（未检查）"
@@ -316,6 +320,14 @@ class MainActivity : AppCompatActivity() {
             setVersionButton("重新安装")
         } catch (e: Exception) {
             Toast.makeText(this, "拉不起安装页：" + (e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun soundStatusText() {
+        findViewById<TextView>(R.id.soundStatus).text = if (AudioFx.supported()) {
+            "系统均衡器 ${AudioFx.bandCount()} 段｜当前「${Prefs.soundActive}」"
+        } else {
+            "本机系统均衡器不可用（保持原声）"
         }
     }
 
@@ -439,14 +451,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePages(info: BiliApi.VideoInfo) {
         if (info.pages.size <= 1) {
-            Engine.enqueue(JobSpec.Bili(info.title, info.bvid, info.pages, listOf(1)))
+            Engine.enqueue(JobSpec.Bili(info.title, info.bvid, info.pages, listOf(1), info.pic))
             startServiceAndClearInput(1)
             return
         }
         val names = info.pages.map { "P" + it.page + "  " + it.part }
         showMultiSelect(info.title + "（共" + info.pages.size + "P）", names) { sel ->
             val chosen = sel.map { info.pages[it].page }
-            Engine.enqueue(JobSpec.Bili(info.title, info.bvid, info.pages, chosen))
+            Engine.enqueue(JobSpec.Bili(info.title, info.bvid, info.pages, chosen, info.pic))
             startServiceAndClearInput(chosen.size)
         }
     }

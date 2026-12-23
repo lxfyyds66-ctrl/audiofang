@@ -38,6 +38,7 @@ object AudioLibrary {
     const val DOUYIN = "douyin"
     const val YOUTUBE = "youtube"
     const val EXTRACT = "extract"
+    const val FAV = "fav"
 
     private val PROJECTION = arrayOf(
         MediaStore.MediaColumns._ID,
@@ -127,6 +128,7 @@ object AudioLibrary {
         DOUYIN -> "抖音"
         YOUTUBE -> "油管"
         EXTRACT -> "本地提取"
+        FAV -> "收藏"
         else -> "音频坊"
     }
 

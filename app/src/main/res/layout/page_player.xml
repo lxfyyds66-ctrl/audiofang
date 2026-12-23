@@ -20,20 +20,28 @@
         android:text="只列音频坊转换出来的音频，从新到旧。可以锁屏或切后台继续听。"
         android:textSize="12sp" />
 
-    <HorizontalScrollView
+    <!-- 六个标签等宽铺满整行并居中，不再靠左留白 -->
+    <LinearLayout
+        android:id="@+id/filterRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:fillViewport="true"
-        android:scrollbars="none">
+        android:baselineAligned="false"
+        android:orientation="horizontal" />
 
-        <!-- fillViewport + match_parent + gravity=end：五个标签整体靠右，
-             窄屏放不下时仍可向左滚动，不会被裁掉 -->
+    <!-- 选中「收藏」时出现：二级收藏夹（全部收藏 + 用户自定义名称） -->
+    <HorizontalScrollView
+        android:id="@+id/collectionScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
         <LinearLayout
-            android:id="@+id/filterRow"
-            android:layout_width="match_parent"
+            android:id="@+id/collectionRow"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="end"
             android:orientation="horizontal" />
     </HorizontalScrollView>
 

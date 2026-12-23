@@ -84,6 +84,11 @@ object DouyinDownloader {
             update(taskId, title, "入库", 100, "写入下载目录")
             val saved = Downloader.saveToLibrary(ctx, target, "$title.m4a", "audio/mp4", relDir)
             if (saved != null) Prefs.markDone("dy:" + vid)
+            if (saved != null) {
+                val cover = DouyinApi.takeCover(vid)
+                if (!cover.isNullOrBlank())
+                    CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.DOUYIN, title), cover)
+            }
             target.delete()
             if (saved == null) {
                 update(taskId, title, "失败", 0, "写入下载目录失败")

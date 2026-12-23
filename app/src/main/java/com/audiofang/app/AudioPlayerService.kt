@@ -26,7 +26,13 @@ class AudioPlayerService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        session = MediaSession.Builder(this, player).build()
+        // 封面：SimpleBitmapLoader 只走 HTTP，读不到我们存在 cacheDir 的本地封面，
+        // 所以换成自己的加载器（file:// 本地解码，其余走网络）。
+        session = MediaSession.Builder(this, player)
+            .setBitmapLoader(CoverBitmapLoader(applicationContext))
+            .build()
+        // 音效必须挂在同一个 audioSessionId 上，否则改了没声音变化
+        AudioFx.attach(player.audioSessionId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

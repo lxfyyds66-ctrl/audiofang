@@ -394,6 +394,9 @@ object Downloader {
                 update(taskId, stem, "入库", 100, "写入下载目录")
                 val saved = saveToLibrary(ctx, target, "$stem.$ext", mimeOf(ext), relDir)
                 if (saved != null) Prefs.markDone("bl:" + job.bvid + ":" + page.cid)
+                // 封面失败不影响下载结果，save 内部已 runCatching
+                if (saved != null && job.pic.isNotBlank())
+                    CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.BILI, stem), job.pic)
                 target.delete()
                 if (saved == null) { msg = "写入下载目录失败"; continue }
                 update(taskId, stem, "完成", 100, "已保存到 $relDir/$saved")
