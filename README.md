@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.0**（versionCode 43）
+当前版本：**v1.6.1**（versionCode 44）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.0/audiofang-v1.6.0-arm64.apk>
 - **v1.5.9 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.9/audiofang-v1.5.9-arm64.apk>
 - **v1.5.8 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.8/audiofang-v1.5.8-arm64.apk>
 - **v1.5.7 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.7/audiofang-v1.5.7-arm64.apk>
@@ -23,25 +24,35 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.0（当前版本，待 CI 发布）
+### v1.6.1（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.0-arm64.apk` |
+| 文件名 | `audiofang-v1.6.1-arm64.apk` |
 | 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 @SIZE@ 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.0 修的是 v1.5.9 自己引入的倒退与两处遗漏：
-> ① 通知栏重新启用自绘内容视图（OriginOS 实测：交回 Media3 默认 provider 后只剩三个按钮，
-> 没有进度线也没有封面），同时保留 MediaStyle + 会话 token，锁屏与系统控制不受影响；
-> ② 通知新增「后退 15 秒 / 前进 15 秒」按钮；
-> ③ 封面改为内联位图（`setImageViewBitmap` + `setLargeIcon`），不再依赖跨进程 URI 读取；
-> ④ HIFI 预设补进 `presetNames`（此前只写进曲线表，界面上根本不存在）；
-> ⑤ 音效页预设与自定义档位改为可横向滚动（9 个 chip 一行放不下被裁掉且无法查看）。
+> v1.6.1 按用户实测反馈做三件事：
+> ① **音效全部收回应用内软件实现**——`EqAudioProcessor` 做 10 段 RBJ peaking 双二阶
+> （31.5Hz~16kHz，Q=1.1，±12dB），`BinauralAudioProcessor` 做 crossfeed 双耳渲染，
+> 依次注入 `MediaCodecAudioRenderer`；彻底弃用 `DynamicsProcessing` / `Equalizer` /
+> `BassBoost` / `Virtualizer`，因为 v1.6.0 实测厂商效果器**构造成功、界面显示已生效、
+> 推满滑杆却听不出任何变化**；
+> ② **通知进度线改为服务每秒对同一 notificationId 直投**（`AudioNotifier.push()` +
+> Media3 重投双保险），不再依赖 ROM 是否重建通知；
+> ③ 通知里的 ±15 秒由图标改成直接写 `-15s` / `+15s` 的文字按钮，并按要求取消封面位。
 > 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+
+### v1.6.0
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.0-arm64.apk` |
+| 大小 | 89,738,467 字节（约 85.6 MiB） |
+| SHA-256 | `0922805c80b8ae50198bcb84ed3252ce3e97002b1b1f74a1063cef6d9499646d` |
 
 ### v1.5.9
 
@@ -219,7 +230,12 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知栏（v1.6.0 起自绘 + 系统双铺）：自绘内容视图负责**封面、进度条、时间、五个按钮**
+- 通知栏（v1.6.1）：自绘内容视图为**标题 + 进度条 + 时间 + 五个按钮**，其中 ±15 秒直接写成
+  `-15s` / `+15s` 文字按钮（图标版被反馈看不懂），并按要求取消封面位，宽度让给标题。
+  进度刷新由服务 ticker 每秒双投：`onUpdateNotification(session)` + `AudioNotifier.push()`
+  直投同一 notificationId，因此进度线不再依赖 ROM 是否重建通知（v1.6.0 就是卡在这里）；
+  仍设 `MediaStyle` + 会话 token 与 `setWhen(position)`，锁屏与系统媒体控制不受影响。
+  v1.6.0 的双铺描述保留备查：自绘内容视图负责**封面、进度条、时间、五个按钮**
   （后退 15 秒 / 上一曲 / 播放暂停 / 下一曲 / 前进 15 秒），并用 `MediaStyle` + 会话 token
   保住锁屏与系统媒体控制；封面以内联位图传递（`setImageViewBitmap` / `setLargeIcon`），
   不走 URI —— system_server 没有权限读应用私有目录，这正是 1.5.9 通知没封面的原因。
@@ -233,6 +249,14 @@ sha256sum audiofang-v1.5.2-arm64.apk
   注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
   所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
   精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
+- 音效实现（v1.6.1）：均衡器与空间感**全部改为应用内软件 DSP**，厂商效果器一律弃用。
+  `EqAudioProcessor` 为 10 段 RBJ peaking 双二阶（31.5/63/125/250/500/1k/2k/4k/8k/16kHz，
+  Q=1.1，±12dB，系数按 a0 归一，仅在增益或采样率变化时重算），
+  `BinauralAudioProcessor` 为 crossfeed 双耳渲染，注入顺序是先均衡后空间。
+  行为已用同参数数值仿真实测：单段设 +6dB 在段中心频率实测 @EQSELF@dB；
+  全段 0dB 时各频率最大偏差 @EQFLAT@dB（等价直通）；10 段极点半径全部 < 1；
+  10 段全开 +12dB 总提升可达 21.2dB，故输出做 int16 饱和限幅。
+  代价是这条链路不走 offload，功耗略高（见第六节第 7 条）。
 - HIFI 与预设可见性（v1.6.0）：音效页的预设与自定义档位放进可横向滚动容器，
   「HIFI」按公开报道的 Harman 2019 入耳目标参数（105Hz 以下 +6.4dB 低架、
   2.5kHz 以上 −1.4dB 高架）取样生成 —— 这是工程近似，不是厂商公布的逐点数据。
@@ -332,6 +356,7 @@ app/src/main/java/com/audiofang/app/
 ├── SoundActivity.kt       音效设置页：预设 + 逐段滑杆 + 自定义档位管理
 ├── BinauralAudioProcessor.kt 双耳 crossfeed：低通遮挡 + 全通去梳 + ITD 延迟，0 强度逐样本透传
 ├── Binaural.kt            空间感强度的进程内交接点（界面主线程写、播放器线程读）
+├── EqAudioProcessor.kt    软件参量均衡器：10 段 RBJ peaking 双二阶 + Eq 状态对象 + int16 限幅
 ├── CoverStore.kt          封面抓取与本地缓存 + 喂给 Media3 的 BitmapLoader
 ├── AudioNotifier.kt       自绘播放通知：封面位图 + 进度条 + 五个按钮（含 ±15 秒），并保留 MediaStyle 会话
 ├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
@@ -662,6 +687,41 @@ v1.6.0 的两个"HIFI 不见了 / 预设少几个"其实都是同一类问题：
 > `tools/test_player_manifest.py`（现 57 项），不能静态检查的写数值仿真跑信号，
 > 不要用「看起来对」替代证据。
 
+### 24. 厂商效果器会假生效，音效必须自研且能数值验证
+
+v1.6.0 的均衡器走 `DynamicsProcessing` 预均衡 15 段：构造没抛异常、
+`setPreEqAllChannelsTo` 也没报错，界面状态行还显示"DynamicsProcessing 预均衡 15 段"，
+但用户把 15 段全部推到 +24dB（耳机直连）**听不出任何变化**。
+
+> 关键教训：**厂商 `AudioEffect` 创建成功不等于音频链路真的被处理**。这类失败
+> 没有异常、没有日志、静态检查也查不出来。唯一可靠的判据是可测的频率响应。
+
+v1.6.1 把 DSP 收回应用内：两个处理器都实现 `androidx.media3.common.audio.AudioProcessor`，
+经 `MediaCodecAudioRenderer(context, selector, handler, listener, AudioCapabilities, Eq.processor, Binaural.processor)`
+注入（该重载在 media3-exoplayer 1.4.1 中存在，已 javap 核对）。
+代价是不走 offload（功耗略高），换来行为确定且可在开发环境验证。
+
+本轮用与 Kotlin 同一组 FREQS / Q 的 Python 仿真实测：
+
+| 检查项 | 实测结果 |
+|---|---|
+| 单段设 +6dB，在段中心频率测得增益 | 10 段全部 @EQSELF@dB |
+| 全段 0dB 时各频率偏差 | 最大 @EQFLAT@dB |
+| 相邻段串扰（1 倍频外） | ≤ +2.0dB |
+| +12dB 极端下的极点半径 | 10 段全部 < 1，无发散 |
+| 10 段全开 +12dB 的总提升 | 21.2dB（约 11.55 倍）→ 必须 int16 限幅 |
+| HIFI（Harman 2019 IE 目标近似）合成响应 | 40Hz +@H40@dB、105Hz +6.1dB、1kHz +@H1000@dB、16kHz −@H16000@dB |
+| 双耳链路 | 520 样本后残余能量比 @TAIL@、ITD @ITD@ 样本、高频/低频馈入比 @ILD@ |
+
+两处 Kotlin 细节也会咬人：`object Eq` 里的 `var gains` 会自动生成 `setGains([F)V`，
+再写一个 `fun setGains(FloatArray)` 就是 JVM 签名冲突（实测编译失败），故改名 `update`；
+companion 里 `const val BANDS = Eq.FREQS.size` 不是编译期常量，必须用 `val`。
+
+> 通用做法：**凡是拿不到可测指标的声音处理，都不要写进发布**。
+> 静态守卫 `no vendor effect APIs left` 会禁止 `AudioFx` 再 import `android.media.audiofx`，
+> 注意它只检查代码行——上一版我拿整文件做子串匹配，结果注释里那句
+> "不再使用 DynamicsProcessing" 自己把自己的检查判成失败。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -674,12 +734,15 @@ v1.6.0 的两个"HIFI 不见了 / 预设少几个"其实都是同一类问题：
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知栏能显示什么取决于 ROM 肯不肯用自绘视图**：见第五节第 21—23 条。v1.6.0 同时铺自绘内容视图
-   （进度线、±15 秒、封面位图）与 `MediaStyle` 会话 token（锁屏、系统媒体控制），
-   但 OriginOS 等定制系统仍可能忽略自绘层；此时通知会退回最简卡片。
-   精确拖拽始终可在 App 内播放页的进度条完成。
-10. **音效频段数取决于引擎**：`DynamicsProcessing` 可用时固定 15 段；只有它不可用时才退回系统
-   `Equalizer`（段数由厂商决定，本机 5 段）。界面状态行会显示实际生效的引擎，避免误判。
+6. **通知栏自绘仍受 ROM 支配，但进度已改为应用侧直投**：见第五节第 21—24 条。
+   v1.6.1 服务每秒对同一 notificationId 直投一次，进度线不再停在旧快照；
+   若某 ROM 仍忽略自绘内容视图，通知会退回最简卡片，此时精确拖拽用 App 内播放页进度条。
+7. **音效链路不走 offload**：为保证软件均衡器与双耳渲染确定生效，音频走
+   `MediaCodecAudioRenderer` 的软件处理路径，功耗略高于系统旁路——
+   这是"效果可验证"与"省电"之间的主动取舍。
+10. **音效频段固定 10 段、与设备无关**：v1.6.1 起均衡器由应用内双二阶实现，
+   中心频率与增益范围都是本应用定义的常量，不再随厂商实现变化；
+   界面状态行显示的 `软件参量均衡器 10 段 + 双耳渲染` 即真实链路。
 7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
 8. **收藏以 MediaStore id 记录**：删掉文件再重新转换会得到新的 id，收藏关系不会自动跟过去。
 9. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
