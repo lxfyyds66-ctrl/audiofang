@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.4**（versionCode 37）
+当前版本：**v1.5.5**（versionCode 38）
 
 ---
 
@@ -12,18 +12,34 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.4 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.4/audiofang-v1.5.4-arm64.apk>
 - **v1.5.3 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.3/audiofang-v1.5.3-arm64.apk>
 - **v1.5.2 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.2/audiofang-v1.5.2-arm64.apk>
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.4（当前版本，待 CI 发布）
+### v1.5.5（当前版本，待 CI 发布）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.5-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（视觉版，需 CI 发布后回填；本地构建实测 89,655,804 字节） |
+| SHA-256 | ⚠️ 暂未获取（同上） |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> v1.5.5 是视觉版：底部导航与播放控制改为图标按钮，文本按钮全局圆润化，
+> 播放页筛选标签与删除按钮右对齐，整体背景换成一次性预渲染的静态模糊图加半透明叠加层。
+> 解析、下载、入库、Cookie、节流逻辑仍然一行未动。
+
+### v1.5.4
 
 | 项目 | 值 |
 |---|---|
 | 文件名 | `audiofang-v1.5.4-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（修复播放闪退，需 CI 发布后回填） |
-| SHA-256 | ⚠️ 暂未获取（同上） |
+| 大小 | 89,646,048 字节（约 85.5 MiB） |
+| SHA-256 | `1c4485ea041bd2a0fc8f0fc6a81d940b2ae82be1481b5757ad5d5301a5100f29` |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
@@ -126,6 +142,9 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - **登录 / Cookie 设置页**：B站登录、抖音登录、油管 Cookie 三栏，每栏显示状态并带尾部「检测」按钮，
   进入页面自动刷新一次；油管 Cookie 支持粘贴与**从文件导入**。
 - 播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）。
+- 视觉（v1.5.5 起）：底部导航与上一曲/播放暂停/下一曲为**图标按钮**（选中态用品牌色着色），
+  文本按钮统一 **16dp 圆角 + 按压涟漪**，播放页筛选标签与每行删除按钮**右对齐**，
+  背景为**一次性预渲染的静态模糊位图 + 半透明叠加层**（按尺寸与深浅模式缓存，不逐帧重算）。
 
 也支持系统级分享接入：在任意 App 里「分享 → 音频坊」即可把链接送进来
 （`AndroidManifest.xml` 中的 `SEND` + `text/plain` intent-filter）。
@@ -205,6 +224,7 @@ app/src/main/java/com/audiofang/app/
 ├── ExtractActivity.kt     本地文件选择入口
 ├── LoginCookieActivity.kt 登录 / Cookie 设置二级页：三栏状态 + 每栏尾部「检测」
 ├── AudioPlayerService.kt  MediaSessionService：后台播放、通知栏与锁屏控制由 Media3 托管
+├── BlurBackdrop.kt        静态模糊背景：小画布绘制 → 双线性放大当模糊 → 烘焙叠加层
 ├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
 ├── PlayerPage.kt          播放页视图：列表、筛选标签、播放条、删除确认
 ├── UpdateManager.kt       应用内更新：查 Release / 下载 / SHA-256 校验 / FileProvider 拉起安装
@@ -384,6 +404,21 @@ v1.5.3 实测踩到，都是「不报错但功能没了」那一类：
 
 > 注意信任边界：digest 与 APK 都来自 GitHub 同一渠道，它能挡住截断和错包，挡不住渠道本身被篡改；
 > 最终身份保证仍是包内签名（安装时系统会展示证书）。
+
+### 18. 模糊背景要一次烘焙，且叠加层必须先过对比度
+
+背景不是真高斯模糊，而是**在小画布（短边 320）上画渐变与波形，再用双线性放大当模糊**，
+然后把半透明叠加层直接合成进这张位图，按 `(宽x高:深浅档)` 缓存，只在主题切档或尺寸变化时重算。
+1080x2400 的 ARGB_8888 全屏图要 10MB，这样做只有约 0.3MB，而且视觉无差别。
+
+> 关键约束是**文字可读性优先于观感**：叠加层 `af_scrim` 浅色 70%、深色 85% 不透明，
+> 压住底色后再算对比度，实测最坏情况下浅色正文 11.28:1、深色正文 14.41:1，
+> 连最弱的提示色也有 4.63:1 / 4.87:1（都过 WCAG AA）。
+> 想调淡叠加层之前必须重算这组数，否则等于把 v1.5.1 定的「深色不影响文字」作废。
+
+另外两条：图标按钮**不能**吃全局圆角样式（会露出灰色底块），但必须保留 44dp 触摸热区；
+文本按钮的圆润化走主题的 `buttonStyle` 与 `android:buttonStyle` 双声明——
+代码里 `new` 出来的 Button 只认框架那个，XML 里的走 appcompat 那个，少设一个就会一半圆一半方。
 
 ## 六、已知限制
 
