@@ -3,22 +3,26 @@ package com.audiofang.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.util.BitmapLoader
+import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.CancellationException
-import java.util.concurrent.Executor
 
 /**
- * 封面：转换成功时顺手把平台给的封面图抓下来存本地，播放时喂给 Media3 做通知栏大图标。
+ * 封面：转换成功时抓一张平台图存进 cacheDir/covers/，播放时喂给 Media3 与通知栏。
  *
- * 为什么要落本地而不是直接用远端 URL：离线播放时远端图会加载失败，通知栏就空了；
- * 存成本地文件后与音频同生命周期，断网也有封面。
+ * 全部失败都静默（封面是锦上添花，绝不能拖累下载结果）。
  *
- * 一个必须说清的边界：**只有新版本转换的文件会有封面**。入库文件名是纯标题、不含任何 ID
- * （第五节第 6 条），历史文件没有留下源链接，事后无法回溯封面，只能显示占位。
+ * 键的规则只有一条：**必须与 MediaStore 显示名同源**。
+ * 入库时显示名是 safeName 处理过的，播放时又按 stripExt(显示名) 反查，
+ * 所以这里一律用净化后的名字做键 —— 传原始标题会让含 / : " * ? 等字符的
+ * B站标题永远查不到封面（v1.6.6 的 B站无封面就是这么来的）。
  */
 object CoverStore {
     private const val TAG = "CoverStore"
@@ -28,34 +32,23 @@ object CoverStore {
 
     fun keyFor(platform: String, title: String): String = platform + "|" + title
 
-    /** 通知侧要按同一个键取本地封面文件 */
+    /** 对外公开：通知层按同一个键取本地封面文件 */
     fun fileFor(ctx: Context, key: String): File {
         val md = MessageDigest.getInstance("SHA-1")
         val name = md.digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(File(ctx.cacheDir, DIR).apply { mkdirs() }, name)
     }
 
-    /** 已存在就跳过；失败静默——封面只是锦上添花，不能拖累下载主流程。 */
-    /** kind: video=视频画面，avatar=作者头像兜底 */
-    fun save(ctx: Context, key: String, url: String?, kind: String = "video"): Boolean {
-        val real = normalize(url)
-        record(key, if (real == null) null else kind + "|" + real)
-        if (real.isNullOrBlank()) return false
+    /** 已存在就跳过；任何异常都不外抛 */
+    fun save(ctx: Context, key: String, url: String?): Boolean {
+        val real = normalize(url) ?: return false
         val f = fileFor(ctx, key)
         if (f.exists() && f.length() > 0) return true
         return runCatching {
-            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 15_000
-            conn.instanceFollowRedirects = true
-            applyReferer(conn, real)
-            if (conn.responseCode !in 200..299) return false
-            val bytes = conn.inputStream.use { it.readBytes() }
-            conn.disconnect()
+            val bytes = fetchBytes(real) ?: return false
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             if (opts.outWidth <= 0) return false
-            // 缩到最长边 512，避免整张原图常驻缓存目录
             val bmp = decodeScaled(bytes, 512) ?: return false
             f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             bmp.recycle()
@@ -63,13 +56,7 @@ object CoverStore {
         }.onFailure { Log.w(TAG, "cover save failed: ${it.message}") }.getOrDefault(false)
     }
 
-    /**
-     * 通知/锁屏用的封面字节。
-     *
-     * 内联进 metadata 就不存在跨进程读 URI 的权限问题。这里再压一遍到最长边 256、
-     * JPEG 质量 70，典型体积 10~20KB —— 平台 metadata 是走 Binder 传的，
-     * 直接塞原图有超出事务大小的风险。
-     */
+    /** 通知/锁屏用的内联字节，再压到最长边 256、JPEG70，避免撑爆 Binder 事务 */
     fun artworkBytes(ctx: Context, key: String): ByteArray? {
         val f = fileFor(ctx, key)
         if (!f.exists() || f.length() <= 0) return null
@@ -85,14 +72,14 @@ object CoverStore {
             }
             val out = java.io.ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
-            scaled.recycle()
+            if (scaled !== src) scaled.recycle() else src.recycle()
             out.toByteArray()
         }.getOrNull()
     }
 
     /**
      * 给媒体元数据用的 URI。必须是 content://：
-     * 通知与锁屏由 system_server 渲染，它没有权限打开本应用私有目录的 file:// 路径。
+     * 通知与锁屏由 system_server 渲染，它没有权限打开本应用私有目录的 file://。
      */
     fun contentUri(ctx: Context, key: String): Uri? {
         val f = fileFor(ctx, key)
@@ -104,16 +91,12 @@ object CoverStore {
         }.getOrNull()
     }
 
-    fun localUri(ctx: Context, key: String): Uri? {
-        val f = fileFor(ctx, key)
-        return if (f.exists() && f.length() > 0) Uri.fromFile(f) else null
-    }
-
     fun delete(ctx: Context, key: String) {
-        runCatching { fileFor(ctx, key).takeIf { it.exists() }?.delete() }
+        val f = fileFor(ctx, key)
+        runCatching { if (f.exists()) f.delete() }
     }
 
-    /** 图床防盗链：B站与抖音的封面都要求匹配的 Referer，ytimg 不需要。 */
+    /** 图床防盗链：B站与抖音的图都要求匹配的 Referer，ytimg 不需要 */
     fun applyReferer(conn: java.net.HttpURLConnection, url: String) {
         conn.setRequestProperty("User-Agent", UA)
         when {
@@ -123,70 +106,67 @@ object CoverStore {
         }
     }
 
-    /** 把地址补成绝对 URL（B站的 pic 常以 // 开头）。 */
+    /**
+     * 归一化封面地址：
+     * - 去掉 JSON 里残留的 \/ 转义
+     * - //host/... 补成 https:
+     * - B站图床的 http:// 一律升级 https://
+     */
     fun normalize(url: String?): String? {
-        val u = url?.trim()?.replace("\\/", "/") ?: return null
+        var u = url?.trim()?.replace("\\/", "/") ?: return null
         if (u.isBlank()) return null
-        if (u.startsWith("//")) return "https:" + u
-        if (u.startsWith("http")) return u
-        return null
-    }
-
-    /** 通知侧直接按文件地址取图，顺带回填缓存，避免同一张图反复试。 */
-    fun fetchNow(ctx: Context, uriOrUrl: String): Bitmap? {
-        return runCatching {
-            if (uriOrUrl.startsWith("file:")) {
-                BitmapFactory.decodeFile(Uri.parse(uriOrUrl).path)
-            } else {
-                val conn = java.net.URL(uriOrUrl).openConnection() as java.net.HttpURLConnection
-                applyReferer(conn, uriOrUrl)
-                conn.connectTimeout = 6_000
-                conn.readTimeout = 10_000
-                val bytes = conn.inputStream.use { it.readBytes() }
-                conn.disconnect()
-                decodeScaled(bytes, 512)
-            }
-        }.getOrNull()
-    }
-
-    /** 记下每个键有没有拿到可用地址，供设置页「检测」显示诊断。 */
-    private fun record(key: String, url: String?) {
-        val cur = Prefs.coverMap
-        val o = runCatching { org.json.JSONObject(cur.ifBlank { "{}" }) }.getOrDefault(org.json.JSONObject())
-        o.put(key, url ?: "")
-        if (o.length() > 400) {
-            // 简单限长，丢掉最早写入的键，避免 SharedPreferences 无限膨胀
-            val it = o.keys()
-            var gone = 0
-            while (o.length() > 400 && it.hasNext() && gone < 200) { it.next(); it.remove(); gone++ }
+        if (u.startsWith("//")) u = "https:" + u
+        if (!u.startsWith("http")) return null
+        if (u.startsWith("http://") && (u.contains("hdslb.com") || u.contains("bilibili.com"))) {
+            u = "https://" + u.substringAfter("://")
         }
-        Prefs.coverMap = o.toString()
+        return u
     }
 
-    /** 存的是 "kind|url"，把类型单独取出来，供界面区分画面与头像 */
-    fun kind(ctx: Context, key: String): String {
-        val o = runCatching { org.json.JSONObject(Prefs.coverMap.ifBlank { "{}" }) }
-            .getOrDefault(org.json.JSONObject())
-        val raw = o.optString(key, "")
-        if (raw.isBlank()) return "none"
-        return raw.substringBefore("|", "video")
+    /**
+     * 取字节。
+     *
+     * 两处必须自己处理：
+     * 1) 只能用 normalize 之后的地址发请求 —— 上一版算完 real 却仍传原始 url，
+     *    归一化等于没生效，B站 http:// 开头的 pic 必然失败；
+     * 2) HttpURLConnection.instanceFollowRedirects **不跨协议**跟随 http→https，
+     *    而 B站图床正是这么跳的，所以手工跟随（上限 3 跳防环）。
+     */
+    /**
+     * 取封面字节，供 CoverBitmapLoader 复用同一套归一化与跨协议跳转。
+     * 注意：只用 normalize 之后的地址发请求。
+     */
+    fun fetchForLoader(url: String): ByteArray? {
+        val real = normalize(url) ?: return null
+        return runCatching { fetchBytes(real) }.getOrNull()
     }
 
-    /** none=解析阶段没找到封面字段；bad=有字段但不是可用地址；ok=已抓到地址 */
-    fun status(ctx: Context, key: String): String {
-        val o = runCatching { org.json.JSONObject(Prefs.coverMap.ifBlank { "{}" }) }
-            .getOrDefault(org.json.JSONObject())
-        if (!o.has(key)) return "none"
-        val v = o.optString(key)
-        // 存的是 "kind|url"，只有竖线后为空才算没拿到可用地址
-        if (v.isBlank() || v.substringAfter("|", "").isBlank()) return "none"
-        return if (localUri(ctx, key) != null) "ok" else "bad"
-    }
-
-    fun label(ctx: Context, key: String): String = when (status(ctx, key)) {
-        "ok" -> if (kind(ctx, key) == "avatar") "封面已就绪（作者头像兜底）" else "封面已就绪（视频画面）"
-        "bad" -> if (kind(ctx, key) == "avatar") "头像地址已取到但下载失败" else "封面地址已取到但下载失败"
-        else -> "源未提供封面字段"
+    private fun fetchBytes(startUrl: String, hops: Int = 3): ByteArray? {
+        var u = startUrl
+        var i = 0
+        while (i <= hops) {
+            i++
+            val conn = (java.net.URL(u).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                instanceFollowRedirects = false
+            }
+            applyReferer(conn, u)
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return null
+                u = if (loc.startsWith("http")) loc else java.net.URL(java.net.URL(u), loc).toString()
+                continue
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                return null
+            }
+            return conn.inputStream.use { it.readBytes() }.also { conn.disconnect() }
+        }
+        return null
     }
 
     private fun decodeScaled(bytes: ByteArray, maxSide: Int): Bitmap? {
@@ -198,60 +178,73 @@ object CoverStore {
         val real = BitmapFactory.Options().apply { inSampleSize = sample }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, real)
     }
+
+    /** 无封面时的品牌波形占位图（通知自绘区兜底用） */
+    fun brandPlaceholder(): Bitmap? = runCatching {
+        val s = 192
+        val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, s.toFloat(), s.toFloat(),
+            intArrayOf(0xFF2B53C9.toInt(), 0xFF0E8F86.toInt()), null, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, s.toFloat(), s.toFloat(), p)
+        p.shader = null
+        p.color = 0xFFFFFFFF.toInt()
+        val widths = floatArrayOf(0.09f, 0.055f, 0.12f, 0.06f, 0.09f)
+        val heights = floatArrayOf(0.34f, 0.58f, 0.80f, 0.50f, 0.30f)
+        var x = s * 0.16f
+        for (i in widths.indices) {
+            val h = s * heights[i]
+            val w = s * widths[i] * 0.5f
+            c.drawRoundRect(x, (s - h) / 2, x + w, (s + h) / 2, w / 2, w / 2, p)
+            x += w * 2.4f
+        }
+        b
+    }.getOrNull()
 }
 
 /**
  * 给 Media3 用的封面加载器。
  *
- * 为什么不直接用 SimpleBitmapLoader：它只走 HttpURLConnection，读不了我们存的 file:// 本地封面。
- * 这里 file:// 走本地解码，其余交给内部一份极简 HTTP 读取。
- *
- * 注意返回值类型是 ListenableFuture，而依赖树里只有 guava 的**空壳** listenablefuture:1.0
- * （只有接口、没有 SettableFuture 实现类），所以自己实现一个最小可用的 future，
- * 避免"编译能过、运行时 ClassNotFound"。
+ * SimpleBitmapLoader 只走 HTTP，读不到存在 cacheDir 的本地封面，
+ * 所以 file:// 走本地解码，其余交给 fetchBytes。
+ * 返回值需要是 ListenableFuture，而依赖树里只有 Guava 的空壳构件
+ * （只有接口、没有 SettableFuture 实现），因此自带一个最小可用的 future。
  */
 class CoverBitmapLoader(private val ctx: Context) : BitmapLoader {
 
-    override fun supportsMimeType(mimeType: String): Boolean =
-        mimeType.startsWith("image/")
+    override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
-    override fun decodeBitmap(data: ByteArray): com.google.common.util.concurrent.ListenableFuture<Bitmap> {
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
         val f = BitmapFuture()
         val bmp = runCatching { BitmapFactory.decodeByteArray(data, 0, data.size) }.getOrNull()
         if (bmp != null) f.set(bmp) else f.setException(IllegalArgumentException("无法解码图片"))
         return f
     }
 
-    override fun loadBitmap(uri: Uri): com.google.common.util.concurrent.ListenableFuture<Bitmap> {
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
         val f = BitmapFuture()
         Thread {
-            try {
-                val bmp = if (uri.scheme == "file") {
-                    BitmapFactory.decodeFile(uri.path)
-                } else {
-                    val conn = java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 8_000
-                    conn.readTimeout = 12_000
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    conn.disconnect()
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bmp = runCatching {
+                if (uri.scheme == "file") BitmapFactory.decodeFile(uri.path)
+                else CoverStore.fetchForLoader(uri.toString())?.let {
+                    BitmapFactory.decodeByteArray(it, 0, it.size)
                 }
-                if (bmp != null) f.set(bmp) else f.setException(IllegalArgumentException("封面读取失败: $uri"))
-            } catch (e: Exception) {
-                f.setException(e)
-            }
+            }.getOrNull()
+            if (bmp != null) f.set(bmp)
+            else f.setException(IllegalArgumentException("封面读取失败: $uri"))
         }.start()
         return f
     }
 
-    /** 极简 ListenableFuture 实现：只需满足 Media3 的用法（get / isDone / addListener）。 */
-    private class BitmapFuture : com.google.common.util.concurrent.ListenableFuture<Bitmap> {
+    /** 极简 ListenableFuture：只实现 Media3 用到的那几个方法 */
+    private class BitmapFuture : ListenableFuture<Bitmap> {
         private val lock = Any()
         private var value: Bitmap? = null
         private var error: Throwable? = null
         private var done = false
         private var cancelled = false
-        private val listeners = ArrayList<Pair<Runnable, Executor>>()
+        private val listeners = ArrayList<Pair<Runnable, java.util.concurrent.Executor>>()
 
         fun set(v: Bitmap) = synchronized(lock) {
             if (done || cancelled) return
@@ -269,9 +262,10 @@ class CoverBitmapLoader(private val ctx: Context) : BitmapLoader {
             copy.forEach { (r, e) -> e.execute(r) }
         }
 
-        override fun addListener(listener: Runnable, executor: Executor) = synchronized(lock) {
-            if (done || cancelled) executor.execute(listener) else listeners += listener to executor
-        }
+        override fun addListener(listener: Runnable, executor: java.util.concurrent.Executor) =
+            synchronized(lock) {
+                if (done || cancelled) executor.execute(listener) else listeners += listener to executor
+            }
 
         override fun cancel(mayInterruptIfRunning: Boolean): Boolean = synchronized(lock) {
             if (done) false else { cancelled = true; done = true; drain(); true }
@@ -283,7 +277,7 @@ class CoverBitmapLoader(private val ctx: Context) : BitmapLoader {
         override fun get(): Bitmap {
             while (!synchronized(lock) { done }) Thread.sleep(10)
             synchronized(lock) {
-                if (cancelled) throw CancellationException()
+                if (cancelled) throw java.util.concurrent.CancellationException()
                 error?.let { throw java.util.concurrent.ExecutionException(it) }
                 return value!!
             }

@@ -190,7 +190,7 @@ object DouyinApi {
             if (parsed != null) { cover = firstCoverUrl(router); break }
             Thread.sleep(2000)
         }
-        cover?.let { covers[vid] = it }
+        cover?.let { covers[vid] = it.first }
         val (mediaUrl, title) = parsed ?: throw ApiError("解析失败（分享页未返回视频数据）。若 Cookie 缺失或过期，请在首页「抖音Cookie」里更新后重试")
         return Triple(vid, mediaUrl, title)
     }
@@ -217,10 +217,10 @@ object DouyinApi {
     }
 
     /** 解析时顺手记下的封面地址，下载成功后由 DouyinDownloader 取走并落盘。 */
-    private val covers = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+    private val covers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** 返回 (封面地址, 类型)，video=视频画面，avatar=作者头像兜底 */
-    fun takeCover(vid: String): Pair<String, String>? = covers.remove(vid)
+    /** 解析阶段挑好的封面地址（视频画面优先，取不到才是作者头像） */
+    fun takeCover(vid: String): String? = covers.remove(vid)
 
     /**
      * 在 _ROUTER_DATA 里找封面地址。

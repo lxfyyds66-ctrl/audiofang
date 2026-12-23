@@ -11,14 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.Renderer
-import androidx.media3.exoplayer.audio.AudioCapabilities
-import androidx.media3.exoplayer.audio.AudioRendererEventListener
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -42,8 +35,9 @@ import com.google.common.util.concurrent.ListenableFuture
  * 3) ±15 秒通过 setCustomLayout 的自定义 SessionCommand 注入系统卡片，
  *    命令回调挂在 MediaSession.Callback 上（MediaSessionService 本身没有 onCustomCommand）。
  *
- * 音频链路上用 DefaultRenderersFactory 子类把 [BinauralAudioProcessor] 挂进
- * MediaCodecAudioRenderer，实现不靠混响的双耳渲染。
+ * v1.6.7 起音频链回到默认渲染器：空间感可调项已按要求移除，
+ * 原先为它挂的自定义 AudioProcessor 属于每帧白跑，故整条删除，
+ * 顺带恢复 offload 省电路径；均衡器仍走 DynamicsProcessing（挂在 audioSession 上）。
  */
 class AudioPlayerService : MediaSessionService() {
     private var session: MediaSession? = null
@@ -198,33 +192,7 @@ class AudioPlayerService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        // 把 crossfeed 处理器挂进音频渲染器；不动其它 renderer，保持默认行为
-        val renderersFactory = object : DefaultRenderersFactory(this) {
-            override fun buildAudioRenderers(
-                context: Context,
-                extensionMode: Int,
-                mediaCodecSelector: MediaCodecSelector,
-                enablePlaybackParams: Boolean,
-                audioSink: AudioSink,
-                eventHandler: Handler,
-                eventListener: AudioRendererEventListener,
-                renderers: ArrayList<Renderer>
-            ) {
-                renderers.add(
-                    MediaCodecAudioRenderer(
-                        context,
-                        mediaCodecSelector,
-                        eventHandler,
-                        eventListener,
-                        AudioCapabilities.getCapabilities(context),
-                        // 均衡器改用 DynamicsProcessing（挂在 audioSession 上，不在这条链里），
-                        // 音频链只保留自研 crossfeed
-                        Binaural.processor
-                    )
-                )
-            }
-        }
-        val player = ExoPlayer.Builder(this, renderersFactory)
+        val player = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()

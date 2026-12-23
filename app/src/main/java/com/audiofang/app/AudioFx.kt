@@ -169,13 +169,11 @@ object AudioFx {
         sessionId = 0
         usePost = false
         selfCheck = "未初始化"
-        Binaural.level = 0
     }
 
     fun apply(p: Profile) {
         val d = dp
         if (d == null) {
-            Binaural.level = 0  // v1.6.6 已移除空间感可调项，恒为旁路（处理器与仿真保留）
             return
         }
         val n = freqs.size
@@ -201,7 +199,6 @@ object AudioFx {
         }.onFailure {
             selfCheck = "回读失败：" + (it.message ?: it.javaClass.simpleName)
         }
-        Binaural.level = 0  // v1.6.6 已移除空间感可调项，恒为旁路（处理器与仿真保留）
     }
 
     // ---------------- 预设 ----------------

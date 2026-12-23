@@ -64,14 +64,9 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     }
 
     private var session: MediaSession? = null
-    private var latest: Notification? = null
     private val artCache = LruCache<String, Bitmap>(8)
     private var iconCache: Bitmap? = null
     private var silhouetteCache: Bitmap? = null
-
-    /** 构建次数，仅内部用于诊断，不再渲染到通知上 */
-    var seq = 0
-        private set
 
     private var anchorWall = 0L
     private var anchorPos = 0L
@@ -101,9 +96,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         callback: MediaNotification.Provider.Callback
     ): MediaNotification {
         this.session = session
-        val built = build(session.player)
-        latest = built
-        return MediaNotification(NOTIFICATION_ID, built)
+        return MediaNotification(NOTIFICATION_ID, build(session.player))
     }
 
     /** 服务 ticker 每秒调用：只做 notify，startForeground 由 MediaSessionService 自己维护 */
@@ -111,7 +104,6 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     fun push() {
         val s = session ?: return
         val n = runCatching { build(s.player) }.getOrNull() ?: return
-        latest = n
         runCatching { NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, n) }
             .onFailure { Log.w(TAG, "notify failed: ${it.message}") }
     }
@@ -135,7 +127,6 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     }
 
     private fun build(p: Player): Notification {
-        seq++
         val meta = p.currentMediaItem?.mediaMetadata
         val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "音频坊"
         var dur = p.duration
@@ -202,17 +193,16 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
 
-        // 小图标优先传位图剪影：资源 id 的 vector 由 system_server 解析时可能失败，
-        // 失败后整格回落成系统默认机器人（v1.6.5 实测）
-        val sil = silhouetteBitmap()
+        // 卡片首行那一格改用桌面同一个应用图标渲染的位图（用户要求与 app 图标一致）。
+        // 顺带说明：资源 id 形式的 vector 由 system_server 解析，带 android:tint 时
+        // 可能整体失败并回落成系统默认机器人，v1.6.5 看到的就是这个现象。
         var smallSet = false
-        if (sil != null) {
-            runCatching { b.setSmallIcon(IconCompat.createWithBitmap(sil)) }
+        appIconBitmap()?.let { ic ->
+            runCatching { b.setSmallIcon(IconCompat.createWithBitmap(ic)) }
                 .onSuccess { smallSet = true }
                 .onFailure { Log.w(TAG, "small icon bitmap failed: ${it.message}") }
         }
         if (!smallSet) {
-            // 兜底资源已去掉 android:tint；没有小图标通知可能不显示
             runCatching { b.setSmallIcon(R.drawable.ic_stat_audio) }
                 .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
         }
@@ -247,34 +237,6 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             d.draw(c)
             bmp
         }.getOrNull()?.also { iconCache = it }
-    }
-
-    /**
-     * 状态栏小图标剪影：圆角方框 + 三根声波条，纯白不透明。
-     * 系统按 alpha 蒙版着色，因此不能带渐变或半透明底色。
-     */
-    private fun silhouetteBitmap(): Bitmap? {
-        silhouetteCache?.let { return it }
-        return runCatching {
-            val sz = 96
-            val b = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
-            val c = Canvas(b)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 6f
-            c.drawRoundRect(RectF(6f, 6f, sz - 6f, sz - 6f), 18f, 18f, p)
-            p.style = Paint.Style.FILL
-            val bars = floatArrayOf(0.30f, 0.52f, 0.74f)
-            val hs = floatArrayOf(0.26f, 0.46f, 0.30f)
-            val w = sz * 0.10f
-            var x = sz * 0.22f
-            for (i in bars.indices) {
-                val hh = sz * hs[i]
-                c.drawRoundRect(RectF(x, (sz - hh) / 2, x + w, (sz + hh) / 2), w / 2, w / 2, p)
-                x += w * 1.9f
-            }
-            b
-        }.getOrNull()?.also { silhouetteCache = it }
     }
 
     private fun artwork(meta: MediaMetadata?, key: String): Bitmap? {

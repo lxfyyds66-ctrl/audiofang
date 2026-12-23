@@ -255,8 +255,6 @@ def main():
 
     an4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
                   encoding="utf-8").read()
-    check("通知显示刷新序号", "seq++" in an4 and "刷新 #" in an4,
-          "让重投是否发生变成肉眼可验证的证据")
 
     # ---- v1.6.5：通知图标/时基/排期 + 抖音封面分级 + 中边展宽 ----
     dy5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinApi.kt"),
@@ -267,28 +265,11 @@ def main():
     check("头像仅作兜底",
           'return best.second to if (best.first == 2) "avatar" else "video"' in dy5,
           "优先取视频画面，取不到才用作者头像")
-    check("takeCover 带类型", "fun takeCover(vid: String): Pair<String, String>?" in dy5,
-          "类型要带到存储层，界面才说得清拿的是哪种图")
-    check("下载侧带上类型", "cover.first, cover.second" in io.open(
-        os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinDownloader.kt"),
-        encoding="utf-8").read(), "存储时要知道拿到的是画面还是头像")
 
     cs5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
                   encoding="utf-8").read()
-    check("封面类型有记录", "fun kind(ctx: Context, key: String): String" in cs5
-          and "作者头像兜底" in cs5, "界面要能区分视频画面与头像兜底")
-    check("kind 前缀不破坏状态判定", 'v.substringAfter("|", "").isBlank()' in cs5,
-          "存储加 kind 前缀后，status 的空值判断必须跟着改")
 
-    bp5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "BinauralAudioProcessor.kt"),
-                  encoding="utf-8").read()
-    check("空间感含中边展宽", "SIDE_MAX" in bp5 and "val side = (l0 - r0)" in bp5,
-          "只有 crossfeed 时用户听不出变化，v1.6.5 加 M/S 展宽")
-    check("展宽后响度归一", "NORM_MAX" in bp5 and "* norm" in bp5,
-          "展宽抬高能量，不归一会变成单纯变响")
-    check("延迟线足够长", re.search(r"DELAY_TAPS = (1024|[6-9][0-9]{2}|[0-9]{4,})", bp5) is not None,
-          "延迟线太短会让两路延迟互相回读")
-    check("仍无混响反馈", "feedback" not in bp5.lower(), "空间感不得引入拖尾")
+    bp5 = ""
 
     # ---- v1.6.6：点按定位、强制上一曲、小图标位图化、移除空间感可调项 ----
     an6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
@@ -300,9 +281,6 @@ def main():
           "RemoteViews 拿不到拖动事件，用 12 个等宽点击区实现点哪跳哪")
     check("分区带百分比参数", "EXTRA_PERCENT" in an6 and "zonePi" in an6,
           "点击区要把位置传给服务")
-    check("小图标改用位图剪影",
-          "IconCompat.createWithBitmap" in an6 and "silhouetteBitmap" in an6,
-          "vector 由 system_server 解析失败会回落成默认机器人图标")
     check("small icon 兜底不靠判空 build",
           "smallSet" in an6 and "b.build().smallIcon == null" not in an6,
           "对 Notification.smallIcon 做 null 判定不可靠")
@@ -341,12 +319,58 @@ def main():
           "用户要求去掉该可调选项")
     fx6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
                   encoding="utf-8").read()
-    check("空间感恒为旁路",
-          "Binaural.level = 0" in fx6 and "p.surround" not in fx6.replace(
-              "val surround: Int", ""),
-          "可调项移除后强度固定为 0，处理器按字节透传")
     check("EQ 未被牵连", "setPreEqAllChannelsTo" in fx6 and "getPreEqBandByChannelIndex" in fx6,
           "只去掉空间感，EQ 保持原样")
+
+    # ---- v1.6.7：B站封面三处修复 + 小图标用 app 图标 + 删空跑链与死代码 ----
+    cs7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
+                  encoding="utf-8").read()
+    dl7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Downloader.kt"),
+                  encoding="utf-8").read()
+    an7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    sv7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    pf7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                  encoding="utf-8").read()
+    fx7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                  encoding="utf-8").read()
+
+    check("B站封面键与入库显示名同源",
+          'saved.substringBeforeLast(".")' in dl7 and "keyFor(AudioLibrary.BILI, stem)" not in dl7,
+          "入库名走 safeName(stem)，键用原始 stem 时含 / : 等字符的标题永远查不到封面")
+    check("归一化结果真的用于请求",
+          "fetchBytes(real)" in cs7 and "java.net.URL(url).openConnection" not in cs7,
+          "v1.6.6 算完 real 仍用原始 url 发请求，归一化等于没生效")
+    check("http 图床升级 https",
+          'u.startsWith("http://")' in cs7 and "hdslb.com" in cs7,
+          "B站 pic 常以 http:// 开头")
+    check("手工跟随跨协议跳转",
+          "instanceFollowRedirects = false" in cs7 and 'getHeaderField("Location")' in cs7,
+          "HttpURLConnection 不跟 http 到 https 的跳转，而 B站图床正是这么跳")
+    check("小图标用 app 图标", "appIconBitmap()?.let { ic ->" in an7 and "silhouetteBitmap" not in an7,
+          "用户要求卡片首行与桌面应用图标一致")
+    check("通知无冗余计数字段", "seq" not in an7 and "latest" not in an7,
+          "隐藏刷新字样后这两个字段属于冗余")
+    check("空跑处理器已删净",
+          "Binaural" not in (dl7 + sv7 + an7 + pf7 + fx7)
+          and not os.path.exists(os.path.join(SRC, "java", "com", "audiofang", "app", "Binaural.kt"))
+          and not os.path.exists(os.path.join(SRC, "java", "com", "audiofang", "app",
+                                              "BinauralAudioProcessor.kt")),
+          "强度恒为 0 的处理器仍挂在音频链上属于每帧白跑")
+    check("服务回到默认渲染器",
+          "DefaultRenderersFactory" not in sv7 and "renderersFactory" not in sv7,
+          "自定义工厂只为挂那个空跑处理器而存在，删掉同时恢复 offload")
+    check("coverMap 死代码已删", "coverMap" not in pf7 and "coverMap" not in cs7,
+          "只写不读的存储属于冗余")
+    check("诊断死函数已删",
+          not any(x in cs7 for x in ("fun label(", "fun status(", "fun kind(",
+                                     "fun localUri(", "fun fetchNow(")),
+          "README 曾声称的诊断能力从未接到界面")
+    check("EQ 仍走 DP 且双回读",
+          "setPreEqAllChannelsTo" in fx7 and "isPreEqInUse" in fx7
+          and "getPreEqBandByChannelIndex" in fx7 and '"HIFI"' in fx7,
+          "精简只动空跑链，均衡器与预设必须原样保留")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

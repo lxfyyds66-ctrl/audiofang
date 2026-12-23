@@ -38,11 +38,6 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getString("soundActive", "原声") ?: "原声" else "原声"
         set(v) { sp.edit().putString("soundActive", v).apply() }
 
-    /** 封面诊断表：键 -> 规范化后的地址（空串表示源没给字段），供「检测」显示。 */
-    var coverMap: String
-        get() = if (::sp.isInitialized) sp.getString("coverMap", "") ?: "" else ""
-        set(v) { sp.edit().putString("coverMap", v).apply() }
-
     var soundCustom: String
         get() = if (::sp.isInitialized) sp.getString("soundCustom", "") ?: "" else ""
         set(v) { sp.edit().putString("soundCustom", v).apply() }

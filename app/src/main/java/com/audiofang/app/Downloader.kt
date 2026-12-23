@@ -395,8 +395,13 @@ object Downloader {
                 val saved = saveToLibrary(ctx, target, "$stem.$ext", mimeOf(ext), relDir)
                 if (saved != null) Prefs.markDone("bl:" + job.bvid + ":" + page.cid)
                 // 封面失败不影响下载结果，save 内部已 runCatching
+                // 键必须与入库显示名同源：saveToLibrary 内部用 safeName(stem)，
+                // 播放时又按 stripExt(显示名) 反查。这里传原始 stem，含
+                // / : " * ? 等字符的 B站标题就永远查不到封面（抖音/油管因传参前
+                // 已 safeName 才碰巧对上）—— 这正是 B站没封面、其它平台有的原因。
                 if (saved != null && job.pic.isNotBlank())
-                    CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.BILI, stem), job.pic)
+                    CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.BILI,
+                        saved.substringBeforeLast(".")), job.pic)
                 target.delete()
                 if (saved == null) { msg = "写入下载目录失败"; continue }
                 update(taskId, stem, "完成", 100, "已保存到 $relDir/$saved")

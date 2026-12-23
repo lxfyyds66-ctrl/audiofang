@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""回归测试：播放与应用内更新相关的清单/依赖声明是否齐全。
+
+跑法：python3 tools/test_player_manifest.py   （仅标准库，无第三方依赖）
+
+这里守的全是「编译能过、装得上、一点就崩或静默空白」这一类问题。
+v1.5.3 就栽在 AudioPlayerService 少了 MediaSessionService 的 intent-filter：
+Media3 的 SessionToken 用 queryIntentServices 按 action 找服务，找不到就同步抛
+IllegalArgumentException，表现是点播放闪退。所以把它钉成测试。
+"""
+import io
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AND = "{http://schemas.android.com/apk/res/android}"
+FAILURES = []
+TOTAL = 0
+
+SRC = os.path.join(ROOT, "app", "src", "main")
+
+
+def check(name, cond, detail=""):
+    global TOTAL
+    TOTAL += 1
+    print(("  ok - " if cond else "  FAIL - ") + name + ("" if cond else " :: " + str(detail)[:200]))
+    if not cond:
+        FAILURES.append((name, detail))
+
+
+def read(p):
+    return io.open(p, encoding="utf-8").read()
+
+
+def main():
+    man = ET.parse(os.path.join(SRC, "AndroidManifest.xml")).getroot()
+    app = man.find("application")
+
+    # 元素名不带命名空间，属性才带 —— 上一版这里写错导致全部查空
+    services = list(app.iter("service"))
+    providers = list(app.iter("provider"))
+    perms = {e.get(AND + "name") for e in man.iter("uses-permission")}
+
+    # 1) 播放服务：声明 + 类型 + Media3 必需的 action
+    svc = next((s for s in services
+                if (s.get(AND + "name") or "").endswith(".AudioPlayerService")), None)
+    check("AudioPlayerService declared", svc is not None, "清单里没有 AudioPlayerService")
+    if svc is not None:
+        check("service foregroundServiceType=mediaPlayback",
+              (svc.get(AND + "foregroundServiceType") or "") == "mediaPlayback",
+              svc.get(AND + "foregroundServiceType"))
+        actions = [a.get(AND + "name")
+                   for f in svc.findall("intent-filter") for a in f.findall("action")]
+        check("service declares MediaSessionService intent-filter",
+              "androidx.media3.session.MediaSessionService" in actions,
+              "缺这个 action 时 SessionToken 同步抛异常，点播放即闪退；实际 actions=%s" % actions)
+
+    # 2) 权限齐全
+    check("FOREGROUND_SERVICE_MEDIA_PLAYBACK permission",
+          "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" in perms, sorted(perms))
+    check("REQUEST_INSTALL_PACKAGES permission",
+          "android.permission.REQUEST_INSTALL_PACKAGES" in perms, sorted(perms))
+
+    # 3) FileProvider 的 authority 必须与代码拼出的字符串一致，否则 getUriForFile 抛异常
+    upd = read(os.path.join(SRC, "java", "com", "audiofang", "app", "UpdateManager.kt"))
+    m = re.search(r'packageName\s*\+\s*"\.([A-Za-z]+)"', upd)
+    suffix = m.group(1) if m else None
+    check("code builds FileProvider authority", suffix is not None, "没在 UpdateManager 里找到 authority 拼接")
+    fp = next((p for p in providers if (p.get(AND + "name") or "").endswith("FileProvider")), None)
+    check("FileProvider declared", fp is not None, "清单里没有 FileProvider")
+    if fp is not None and suffix:
+        pkg = man.get("package") or "com.audiofang.app"
+        want, got = pkg + "." + suffix, fp.get(AND + "authorities")
+        check("FileProvider authority matches code", got == want, "code=%s manifest=%s" % (want, got))
+        meta = fp.find("meta-data")
+        res = meta.get(AND + "resource") if meta is not None else None
+        check("FileProvider paths resource set", res == "@xml/file_paths", res)
+
+    # 4) file_paths.xml 只暴露 cache 下的 update/，不开放外部存储
+    fp_xml = os.path.join(SRC, "res", "xml", "file_paths.xml")
+    check("file_paths.xml exists", os.path.exists(fp_xml), fp_xml)
+    if os.path.exists(fp_xml):
+        paths = ET.parse(fp_xml).getroot()
+        cache = [e for e in paths if e.tag == "cache-path"]
+        check("cache-path update/ declared",
+              any((e.get("path") or "").rstrip("/") == "update" for e in cache),
+              [(e.get("path") or "") for e in cache])
+        check("no external-storage path exposed",
+              not any(e.tag in ("external-path", "external-files-path",
+                                "external-cache-path") for e in paths),
+              [e.tag for e in paths])
+
+    # 5) media3 必须锁在 minCompileSdk=34 的那条线上（1.5.x 起要 compileSdk 35）
+    g = read(os.path.join(ROOT, "app", "build.gradle.kts"))
+    vers = set(re.findall(r"androidx\.media3:media3-[a-z-]+:([0-9.]+)", g))
+    check("media3 pinned to 1.4.x", bool(vers) and all(v.startswith("1.4.") for v in vers), sorted(vers))
+    cs = re.search(r"compileSdk = (\d+)", g)
+    check("compileSdk stays 34", cs is not None and cs.group(1) == "34",
+          cs.group(1) if cs else None)
+    check("useLegacyPackaging kept", "useLegacyPackaging = true" in g, "第五节第 1 条，yt-dlp 引擎的命门")
+
+    # 6) 播放页两个静默失效点
+    pp = read(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"))
+    check("RecyclerView has LayoutManager", "layoutManager =" in pp,
+          "不设 LayoutManager 的列表是静默空白")
+    check("uses setMediaItems, not setMediaList",
+          "setMediaItems(" in pp and "setMediaList(" not in pp,
+          "Media3 1.x 已改名 setMediaItems")
+    check("SessionToken construction guarded",
+          re.search(r"try\s*\{[\s\S]{0,200}SessionToken\(", pp) is not None,
+          "SessionToken 解析失败是同步抛的，不包起来就是一次闪退")
+
+    # ---- v1.5.6 新增断言 ----
+    check("SoundActivity registered",
+          any((s0.get(AND + "name") or "").endswith(".SoundActivity")
+              for s0 in app.iter("activity")), "音效设置页没注册，startActivity 会 ActivityNotFound")
+
+    dr = os.path.join(SRC, "res", "drawable")
+    for need in ("ic_star.xml", "ic_tab_home.xml", "ic_delete.xml"):
+        check("drawable/%s exists" % need, os.path.exists(os.path.join(dr, need)), need)
+
+    pp = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                 encoding="utf-8").read()
+    lay = io.open(os.path.join(SRC, "res", "layout", "page_player.xml"), encoding="utf-8").read()
+    check("filter chips fill row with weights",
+          "ViewGroup.LayoutParams.WRAP_CONTENT, 1f)" in pp.replace(
+              "LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)",
+              "ViewGroup.LayoutParams.WRAP_CONTENT, 1f)") or "WRAP_CONTENT, 1f)" in pp,
+          "标签未用 weight 均分，不会铺满整行")
+    check("filterRow is not inside HorizontalScrollView",
+          "filterRow" in lay and lay.index("filterRow") < lay.find("collectionScroll"),
+          "筛选行还在滚动容器里，无法均分铺满")
+    check("delete icon in fixed right column", "(40 * d).toInt()" in pp, "删除图标没有固定列宽")
+    check("favorites persisted in Prefs",
+          "favJson" in io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                               encoding="utf-8").read(), "收藏没有持久化字段")
+
+    fx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                 encoding="utf-8").read()
+    # BassBoost/Virtualizer 的 setter 是 setStrength，getter 才叫 getRoundedStrength，
+    # 名字不对称，Kotlin 合成不出属性（实测编译报 Unresolved reference）
+    # v1.5.7 曾要求"必须调用厂商 setStrength"，与 v1.6.1 弃用厂商效果器自相矛盾，已删除；
+    # 取而代之检查：不再 import 厂商效果器，且会话 id 仍保留（软件链不需要，但保留兼容签名）
+    check("fx attached to player session",
+          "player.audioSessionId" in io.open(
+              os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+              encoding="utf-8").read(),
+          "音效没挂到播放器的 audioSessionId，改了不会有效果")
+
+    svc = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("session has custom BitmapLoader", "setBitmapLoader(" in svc,
+          "本地封面 file:// 需要自定义 loader，否则通知栏大图标取不到")
+
+    # ===================== v1.6.3：EQ 架构回读探测 + 通知完整自绘 + startForeground =====================
+    eqf = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                  encoding="utf-8").read()
+    check("EQ 不再用 Channel 双写段数",
+          "Channel(0f, true, bands" not in eqf,
+          "v1.6.2 用 Builder+Channel 双写，被设备报 PreEqBandCount changed from 2 to 5 拒绝")
+    check("EQ 架构靠回读判定", "isPreEqInUse" in eqf and "isPostEqInUse" in eqf
+          and "postEqBandCount" in eqf, "必须回读 config 判断 EQ 落在哪个 stage")
+    check("EQ 两种 stage 都试探", "for (post in listOf(false, true))" in eqf,
+          "两套文档对 Builder 位置参数命名不一致，不能只赌一种")
+    check("EQ 多段数降级", eqf.count("CANDIDATES") >= 2, "段数因设备而异，需逐档试探")
+    check("EQ 写读一致", "setPostEqAllChannelsTo" in eqf and "getPostEqBandByChannelIndex" in eqf
+          and "setPreEqAllChannelsTo" in eqf and "getPreEqBandByChannelIndex" in eqf,
+          "选定 stage 后写入与回读必须用同一条路径")
+    check("自检结论可观测", "selfCheck" in eqf and "设备未接受任何 EQ 架构" in eqf,
+          "失败必须给出可读原因，而不是静默假称生效")
+
+    ans = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    check("通知含完整控件",
+          all(x in ans for x in ("notifTitle", "notifState", "notifTime", "notifProgress",
+                                 "notifPrev", "notifPlay", "notifNext",
+                                 "notifRewind", "notifForward")),
+          "OriginOS 把 customContentView 当整张卡片，缺一个控件就少一块功能")
+    check("进度自绘与平台字段并存",
+          '"setProgress"' in ans and ".setProgress(" in ans,
+          "自绘进度负责该 ROM，平台字段兜其他 ROM")
+    # v1.6.5：startForeground 已由 MediaSessionService 在建前台服务时调用过一次，
+    # 循环里每秒重复调用会让刷新停在第 5 次左右（真机两张截图序号都停在 #5），故只做 notify
+    check("loop posts via notify only",
+          "pushVia" not in ans and "notify(" in ans,
+          "循环内重复 startForeground 会被 ROM 掐掉")
+    check("large icon always set",
+          ".setLargeIcon(" in ans and "appIconBitmap" in ans,
+          "不设 largeIcon 时通知左侧只能回落成系统默认图标")
+    check("wall-clock position fallback",
+          "anchorWall" in ans and "anchorPos + (now - anchorWall)" in ans,
+          "currentPosition 卡住不回报时进度会永远显示 0:00")
+    check("system timebase given",
+          "setWhen(System.currentTimeMillis() - posCapped)" in ans and "setUsesChronometer" in ans,
+          "when 设成开始时刻并开计时器，显示才能自行往前走")
+    check("cover falls back to app icon",
+          "val cover = artwork(meta, title)" in ans and "val big = cover ?: appIcon" in ans,
+          "用户要求：拿不到视频缩略图时退回应用图标，而不是陌生的自绘占位图")
+    check("封面优先内联字节",
+          "setArtworkData(" in pp and "meta?.artworkData" in ans,
+          "system_server 读不到应用私有目录的 file://，封面必须内联进 metadata")
+
+    nx = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    nx_code = re.sub(r"<!--.*?-->", "", nx, flags=re.S)
+    for rid in ("notifTitle", "notifState", "notifTime", "notifProgress", "notifRewind",
+                "notifPrev", "notifPlay", "notifNext", "notifForward", "notifArt"):
+        check("布局含 %s" % rid, ("@+id/" + rid) in nx_code, rid)
+    check("±15s 是文字", 'android:text="-15s"' in nx_code and 'android:text="+15s"' in nx_code,
+          "用户要求把 ±15s 写清楚")
+
+    svcx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                   encoding="utf-8").read()
+    check("ticker 只做 notify 重投",
+          "notifier.push()" in svcx and "pushVia" not in svcx,
+          "v1.6.5 结论反转：循环里每秒 startForeground 会让刷新停在第 5 次左右")
+    check("会话 id 补挂", "onPlaybackStateChanged" in svcx and "AudioFx.attach(it.audioSessionId)" in svcx,
+          "AudioTrack 建好之前 audioSessionId 可能为 0")
+    check("periodic position update", "setPeriodicPositionUpdateEnabled(true)" in svcx,
+          "系统媒体卡片进度依赖周期位置上报")
+
+    sa = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                 encoding="utf-8").read()
+    check("进页面重跑自检", "AudioFx.recheck()" in sa, "服务早于 AudioTrack 创建时仍能挂上 EQ")
+    check("界面显示自检结论", "AudioFx.selfCheck" in sa and '"自检"' in sa,
+          "生效与否必须设备自证")
+    check("无低音增强", "bassBar" not in sa and "低音增强" not in sa, "用户要求取消低音增强")
+    check("预设可滚动", sa.count("HorizontalScrollView") >= 2, "预设超宽会被裁掉")
+
+    curves = set(re.findall(r'"([^"]+)" to arrayOf\(', eqf))
+    nm = re.search(r"get\(\) = listOf\(([^)]*)\)", eqf[eqf.index("val presetNames"):])
+    names = set(re.findall(r'"([^"]+)"', nm.group(1))) if nm else set()
+    check("presetNames 与 CURVES 同集合", curves == names and "HIFI" in names,
+          "不同步会让档位界面上不存在：%s / %s" % (sorted(curves), sorted(names)))
+
+    # ---- v1.6.4：位置参数语义修正 + 刷新可观测 ----
+    eq4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                  encoding="utf-8").read()
+    check("段数在构造里声明（不再靠 Channel 二次声明）",
+          "if (post) 0 else bands," in eq4 and "if (post) bands else 0," in eq4
+          and "Channel(0f" not in eq4,
+          "Config.Builder 的段数必须与目标 stage 一致，v1.6.2/1.6.3 都栽在这里")
+    check("构造后与启用后都回读", eq4.count("return@runCatching null") >= 2,
+          "只回读一次会漏掉 enabled=true 之后被改写的情况")
+    check("位置参数注释留档", "IIZIZIZIZ" in eq4, "把报错反推出来的参数语义写进注释")
+
+    sv4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("ticker 排期在异常判定之外",
+          re.search(r"runCatching [\s\S]{0,900}?val playing", svcx) is not None,
+          "postDelayed 必须写在 try 之外，否则一抛异常就再也不排期（真机序号停在 #5 的成因）")
+    check("onCreate 启动刷新循环", "handler.post(ticker)" in sv4,
+          "通知必须在服务存活期持续更新，否则停在首次快照")
+
+    an4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    check("通知显示刷新序号", "seq++" in an4 and "刷新 #" in an4,
+          "让重投是否发生变成肉眼可验证的证据")
+
+    sv7_text = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                 encoding="utf-8").read()
+
+：通知图标/时基/排期 + 抖音封面分级 + 中边展宽 ----
+    dy5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinApi.kt"),
+                  encoding="utf-8").read()
+    check("抖音封面按来源分级",
+          "coverWalk" in dy5 and "out += 2 to it" in dy5 and "minByOrNull" in dy5,
+          "author.avatar_thumb 含 thumb，旧匹配会把它当封面（用户截图为作者头像）")
+    check("头像仅作兜底",
+          'return best.second to if (best.first == 2) "avatar" else "video"' in dy5,
+          "优先取视频画面，取不到才用作者头像")
+    check("takeCover 带类型", "fun takeCover(vid: String): Pair<String, String>?" in dy5,
+          "类型要带到存储层，界面才说得清拿的是哪种图")
+    check("下载侧带上类型", "cover.first, cover.second" in io.open(
+        os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinDownloader.kt"),
+        encoding="utf-8").read(), "存储时要知道拿到的是画面还是头像")
+
+    cs5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
+                  encoding="utf-8").read()
+    check("封面类型有记录", "fun kind(ctx: Context, key: String): String" in cs5
+          and "作者头像兜底" in cs5, "界面要能区分视频画面与头像兜底")
+    check("kind 前缀不破坏状态判定", 'v.substringAfter("|", "").isBlank()' in cs5,
+          "存储加 kind 前缀后，status 的空值判断必须跟着改")
+
+    bp5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "BinauralAudioProcessor.kt"),
+                  encoding="utf-8").read()
+    check("空间感含中边展宽", "SIDE_MAX" in bp5 and "val side = (l0 - r0)" in bp5,
+          "只有 crossfeed 时用户听不出变化，v1.6.5 加 M/S 展宽")
+    check("展宽后响度归一", "NORM_MAX" in bp5 and "* norm" in bp5,
+          "展宽抬高能量，不归一会变成单纯变响")
+    check("延迟线足够长", re.search(r"DELAY_TAPS = (1024|[6-9][0-9]{2}|[0-9]{4,})", bp5) is not None,
+          "延迟线太短会让两路延迟互相回读")
+    check("仍无混响反馈", "feedback" not in bp5.lower(), "空间感不得引入拖尾")
+
+    # ---- v1.6.6：点按定位、强制上一曲、小图标位图化、移除空间感可调项 ----
+    an6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    check("不再渲染刷新计数",
+          '" · 刷新 #" + seq' not in an6 and 'if (p.isPlaying) "播放中" else "已暂停"' in an6,
+          "用户要求隐藏卡片上的刷新字样")
+    check("进度分区存在", all(("notifZ%d" % i) in an6 for i in range(12)),
+          "RemoteViews 拿不到拖动事件，用 12 个等宽点击区实现点哪跳哪")
+    check("分区带百分比参数", "EXTRA_PERCENT" in an6 and "zonePi" in an6,
+          "点击区要把位置传给服务")
+    check("小图标改用位图剪影",
+          "IconCompat.createWithBitmap" in an6 and "silhouetteBitmap" in an6,
+          "vector 由 system_server 解析失败会回落成默认机器人图标")
+    check("small icon 兜底不靠判空 build",
+          "smallSet" in an6 and "b.build().smallIcon == null" not in an6,
+          "对 Notification.smallIcon 做 null 判定不可靠")
+
+    nx6 = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    nx6_code = re.sub(r"<!--.*?-->", "", nx6, flags=re.S)
+    check("布局含 12 个点击区", all(("@+id/notifZ%d" % i) in nx6_code for i in range(12)),
+          "分区缺失就退化成只能看不能定位")
+    check("进度条与分区同层", "<ProgressBar" in nx6_code and "<FrameLayout" in nx6_code,
+          "分区要叠在进度条上方才点得到")
+
+    sv6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("上一曲强制切歌",
+          "prevTrack" in sv6 and "ACTION_PREV -> prevTrack(p)" in sv6,
+          "Player.seekToPrevious 在位置靠后时只回到本条开头，不是切上一首")
+    check("系统卡片上一曲走自定义命令",
+          ".setSessionCommand(SessionCommand(ACTION_PREV" in sv6,
+          "仍用 COMMAND_SEEK_TO_PREVIOUS 的话，系统按钮还是老语义")
+    check("分区点按有处理入口", "ACTION_SEEK" in sv6 and "seekToPercent" in sv6,
+          "服务要接收百分比并 seek")
+
+    pp6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                  encoding="utf-8").read()
+    # 注意：PlayerPage 的注释里就写着 seekToPrevious() 来说明为什么不用它，
+    # 所以只能剥掉注释再查是否仍有真实调用
+    pp6_code = "\n".join(l for l in pp6.splitlines()
+                          if not l.strip().startswith("//") and not l.strip().startswith("*"))
+    check("播放页上一曲同样修正",
+          "currentMediaItemIndex" in pp6_code and "seekToPrevious" not in pp6_code,
+          "应用内上一曲也要立即切歌")
+
+    sa6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                  encoding="utf-8").read()
+    check("空间感可调项已移除", "surroundBar" not in sa6 and "空间感（双耳渲染" not in sa6,
+          "用户要求去掉该可调选项")
+    fx6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                  encoding="utf-8").read()
+    check("空间感恒为旁路",
+          "Binaural.level = 0" in fx6 and "p.surround" not in fx6.replace(
+              "val surround: Int", ""),
+          "可调项移除后强度固定为 0，处理器按字节透传")
+    check("EQ 未被牵连", "setPreEqAllChannelsTo" in fx6 and "getPreEqBandByChannelIndex" in fx6,
+          "只去掉空间感，EQ 保持原样")
+
+    # ---- v1.6.7：B站封面键与显示名同源 + 归一化真正生效 + 删空跑链 ----
+    cs7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
+                  encoding="utf-8").read()
+    dl7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Downloader.kt"),
+                  encoding="utf-8").read()
+    an7 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    sv7 = io.open(os.path.join(REPO, "tools", "test_player_manifest.py"), encoding="utf-8")
+    sv7.close()
+
+    check("B站封面键与入库显示名同源",
+          "saved.substringBeforeLast(\".\")" in dl7 and "keyFor(AudioLibrary.BILI, stem)" not in dl7,
+          "入库名走 safeName(stem)，封面键若用原始 stem，含 / : 等字符的标题永远查不到")
+    check("归一化结果真的用于请求",
+          "fetchBytes(real)" in cs7 and "java.net.URL(url).openConnection" not in cs7,
+          "v1.6.6 算了 real 却仍用原始 url 发请求，归一化等于没生效")
+    check("http 图床升级 https",
+          'u.startsWith("http://")' in cs7 and "hdslb.com" in cs7,
+          "B站 pic 常是 http:// 开头")
+    check("手工跟随跨协议跳转",
+          "instanceFollowRedirects = false" in cs7 and '"Location"' in cs7,
+          "HttpURLConnection 不会跟 http→https 跳转，B站图床正是这么跳的")
+    check("小图标用 app 图标",
+          "appIconBitmap()?.let { ic ->" in an7 and "silhouetteBitmap" not in an7,
+          "用户要求卡片首行与 app 图标一致")
+    check("通知不再渲染计数", "seq" not in an7 and "latest" not in an7,
+          "隐藏刷新字样后这两个字段就是冗余")
+
+    # 空跑链必须整条移除
+    allsrc = "".join(io.open(os.path.join(dp, f), encoding="utf-8").read()
+                     for dp, _, fs in os.walk(SRC) for f in fs if f.endswith(".kt"))
+    check("Binaural 空跑链已删净",
+          "Binaural" not in allsrc
+          and not os.path.exists(os.path.join(SRC, "java", "com", "audiofang", "app", "Binaural.kt")),
+          "强度钉死为 0 的处理器仍挂在音频链上属于每帧白跑")
+    check("服务回到默认渲染器",
+          "DefaultRenderersFactory" not in sv7_text and "renderersFactory" not in sv7_text,
+          "自定义工厂只为挂那个空跑处理器而存在")
+    check("死代码 coverMap 已删",
+          "coverMap" not in io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                                    encoding="utf-8").read()
+          and "coverMap" not in cs7,
+          "写入但从未被任何界面读取的存储属于冗余")
+    check("诊断死函数已删",
+          not any(x in cs7 for x in ("fun label(", "fun status(", "fun kind(", "fun localUri(", "fun fetchNow(")),
+          "README 声称的诊断能力其实从未接到界面，属于冗余")
+    check("EQ 与预设不受影响",
+          "setPreEqAllChannelsTo" in allsrc and '"HIFI"' in allsrc,
+          "只删空跑链，EQ 必须原样保留")
+
+    print("PASS: %d" % (TOTAL - len(FAILURES)))
+    print("FAIL: %d" % len(FAILURES))
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
