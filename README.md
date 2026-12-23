@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.2**（versionCode 45）
+当前版本：**v1.6.3**（versionCode 46）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.2 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.2/audiofang-v1.6.2-arm64.apk>
 - **v1.6.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.1/audiofang-v1.6.1-arm64.apk>
 - **v1.6.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.0/audiofang-v1.6.0-arm64.apk>
 - **v1.5.9 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.9/audiofang-v1.5.9-arm64.apk>
@@ -25,26 +26,35 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.2（当前版本，待 CI 发布）
+### v1.6.3（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.2-arm64.apk` |
+| 文件名 | `audiofang-v1.6.3-arm64.apk` |
 | 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 @SIZE@ 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.2 按用户要求做两件事：
-> ① **移除自研软件双二阶均衡器，改用系统 `DynamicsProcessing`（API 28+）的 PreEq 阶段**，
-> 并且加了运行时报错自检：用参数含义唯一的 `Channel` 构造显式声明架构，
-> 创建后回读 `config.isPreEqInUse()/getPreEqBandCount()`，写入后再回读段增益，
-> 把结论直接显示在音效页（还带一个「自检」按钮）。
-> ② **通知进度改为由系统渲染**：`NotificationCompat.setProgress(max, progress, false)`
-> + `MediaStyle` 会话位置上报，自绘区只留时间与 `-15s` / `+15s` 文字按钮。
-> 同时修掉一个会让进度永远不动的取值 bug（见第 25 条）。
+> v1.6.3 修的是 v1.6.2 引入的两处倒退：
+> ① **EQ 整个不可用**——v1.6.2 同时用 `Config.Builder` 与 `Channel` 声明段数，被设备校验拒绝
+> （音效页自检直接打出 `PreEqBandCount changed from 2 to 5`），现在改为只用 Builder 的
+> `setPreEqAllChannelsTo` / `setPostEqAllChannelsTo` 语义唯一入口声明架构，
+> 并对 PreEq / PostEq 两种 stage × 15/10/5 段逐一试探，**每次都以 config 回读结果为准**；
+> ② **通知缺标题、缺进度条、缺播放按钮**——实测 OriginOS 会把 `customContentView`
+> 当作整张通知的全部画面，v1.6.2 只放时间与 ±15 秒于是其余全丢，现在恢复完整自绘
+> （封面/标题/状态/时间/进度/五个按钮），并把刷新改走 `Service.startForeground`
+> （前台服务通知在部分 ROM 会忽略 `NotificationManager.notify`）。
 > 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+
+### v1.6.2
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.2-arm64.apk` |
+| 大小 | 89,736,867 字节（约 85.6 MiB） |
+| SHA-256 | `ded5c86a679331300f3a9b09982919c70cfd28093f142745f9964087b1bdf026` |
 
 ### v1.6.1
 
@@ -238,7 +248,14 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知栏（v1.6.2）：进度由**系统渲染**——`NotificationCompat.setProgress(durationMs, position, false)`
+- 通知栏（v1.6.3）：自绘内容视图恢复完整画面——封面、标题、播放状态、时间、进度条，
+  以及「`-15s` / 上一曲 / 播放暂停 / 下一曲 / `+15s`」五个控件；同时仍设平台字段
+  `setProgress` 与 `MediaStyle` 会话 token 兜其他 ROM。
+  刷新路径改为 `Service.startForeground`：实测部分系统对前台服务通知会忽略
+  `NotificationManager.notify`，只有 startForeground 能让进度真的走。
+  起因是 v1.6.2 实测 OriginOS 把 `customContentView` 当作整张通知的全部内容渲染，
+  标准模板的标题与按钮一概不显示，我当时只留时间与 ±15 秒，导致通知比上一版更空。
+  v1.6.2 描述保留备查：进度由**系统渲染**——`NotificationCompat.setProgress(durationMs, position, false)`
   配合 `MediaStyle` + 会话周期位置上报；自绘区只保留时间与 `-15s` / `+15s` 文字按钮。
   副标题带当前播放位置（播放中/已暂停 + 时间），这样从截图就能判断通知到底有没有被重投。
   v1.6.1 自绘进度条的描述保留备查：自绘内容视图为**标题 + 进度条 + 时间 + 五个按钮**，其中 ±15 秒直接写成
@@ -260,7 +277,14 @@ sha256sum audiofang-v1.5.2-arm64.apk
   注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
   所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
   精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
-- 音效实现（v1.6.2）：均衡器改用系统 `DynamicsProcessing` 的 **PreEq 阶段**，
+- EQ 架构探测（v1.6.3）：v1.6.2 的写法被设备拒绝（自检显示
+  `创建失败：PreEqBandCount changed from 2 to 5`），原因是我同时用 `Config.Builder` 的 9 个位置参数
+  与 `Channel` 构造函数声明段数，而这两者在该机型上互相冲突；且 Builder 位置参数在
+  Android 文档与 .NET 绑定里的命名本就不一致。现在只在 Builder 上用**语义唯一**的
+  `setPreEqAllChannelsTo` / `setPostEqAllChannelsTo` 声明架构，PreEq 与 PostEq 两种 stage
+  × 15/10/5 段逐一试探，每档都以 `config.isPreEqInUse / getPreEqBandCount` 回读为准；
+  选定 stage 后写入与回读走同一条路径，音效页状态行显示实际生效的 stage、段数与回读差值。
+- 音效实现（v1.6.2，已被本版取代）：均衡器改用系统 `DynamicsProcessing` 的 **PreEq 阶段**，
   自研双二阶 `EqAudioProcessor` 已删除。为避免再次出现"以为生效其实没生效"：
   架构用参数含义唯一的 `Channel(inputGain, preEqInUse, preEqBandCount, mbcInUse, mbcBandCount,
   postEqInUse, postEqBandCount, limiterInUse)` 显式声明；创建后回读 `config.isPreEqInUse()`
@@ -768,6 +792,33 @@ companion 里 `const val BANDS = Eq.FREQS.size` 不是编译期常量，必须�
 > 都要留下设备自证的读数：DP 回读段增益并显示在界面，通知在副标题里带位置。
 > 拿不到回读证据的实现，不要写进发布说明。
 
+### 26. 位置参数不可信，一律以回读为准；前台通知只认 startForeground
+
+v1.6.2 两个判断又错了，都在设备上暴露得很干脆：
+
+**一、EQ 直接不可用，报错写着 `PreEqBandCount changed from 2 to 5`。**
+我为了"绕开 Builder 位置参数歧义"改用 `Channel(inputGain, preEqInUse, preEqBandCount, ...)`
+显式声明架构，却同时还在 9 参 Builder 里传了段数——两处声明不一致，设备侧校验直接把
+效果器创建拒了。也就是说：**换了一种写法但没删掉旧写法**，冲突由设备判出。
+现在只在 Builder 上用它语义唯一的 `setPreEqAllChannelsTo` / `setPostEqAllChannelsTo` 声明架构，
+并且 PreEq、PostEq 两种 stage 各配 15/10/5 段逐一试探，
+每档都回读 `config.isPreEqInUse`、`getPreEqBandCount`（或 PostEq 对应项）确认吻合才算命中，
+写入后再回读该段 gain 与期望值比对。**结论只来自回读，不来自文档语义。**
+
+**二、通知比上一版更空。**
+实测 OriginOS 把 `customContentView` 当作整张通知的全部画面，标准模板的标题、副标题、
+动作按钮一概不渲染。v1.6.2 我只在自绘区放了时间与 ±15 秒，于是标题、进度条、
+播放/暂停按钮全部消失。已恢复完整自绘（封面、标题、状态、时间、进度、五个控件）。
+
+**三、进度不动还有一个前版没想到的原因。**
+前台服务的通知在部分 ROM 上会忽略 `NotificationManager.notify`，只有
+`Service.startForeground(id, notification)` 能更新它——这正是官方文档对前台服务通知的说法。
+现在 ticker 每秒走 `pushVia()`：先 `startForeground`（API 34 起带
+`FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK`），再补一次 `notify` 兜其他系统。
+
+> 方法论收束（这是本轮第三次用到）：**能回读的一律回读，能自证的让设备自证**。
+> 位置参数、构造不抛异常、`notify` 返回成功，这三样都不是功能生效的证据。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -780,11 +831,14 @@ companion 里 `const val BANDS = Eq.FREQS.size` 不是编译期常量，必须�
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知进度改由系统渲染**：见第五节第 25 条。v1.6.2 用平台 `setProgress` + 会话位置上报，
-   自绘区只留时间与 ±15 秒；若某 ROM 仍不刷新进度，App 内播放页的进度条始终可用。
-11. **均衡器是否生效需在设备上看自检结论**：v1.6.2 起音效页状态行会显示
-    `DynamicsProcessing PreEq N 段｜回读 bX 期望+Y 实得+Z ✓/✗`。
-    出现 ✗ 或"创建失败"说明该机的 DP 实现不可用，此时界面会直说，不再假装生效。
+6. **通知进度依赖 startForeground 刷新，效果仍受 ROM 影响**：见第五节第 25、26 条。
+   v1.6.3 自绘区已恢复完整画面并每秒用 `startForeground` 重投；若某系统仍不刷新，
+   App 内播放页的进度条始终可拖拽定位。
+11. **均衡器是否生效以音效页自检文字为准**：v1.6.3 起状态行显示实际命中的 stage 与段数，形如
+    `DynamicsProcessing PreEq 15 段｜架构已回读确认` 加
+    `PreEq/PostEq N 段｜回读 bX 期望+Y 实得+Z ✓`。
+    若显示"设备未接受任何 EQ 架构"，说明这台机器的 DynamicsProcessing 不接受任何
+    PreEq/PostEq 配置，界面会直说，不会再假装生效。
 7. **音效链路不走 offload**：为保证软件均衡器与双耳渲染确定生效，音频走
    `MediaCodecAudioRenderer` 的软件处理路径，功耗略高于系统旁路——
    这是"效果可验证"与"省电"之间的主动取舍。
