@@ -127,7 +127,7 @@ object AudioLibrary {
         BILI -> "B站"
         DOUYIN -> "抖音"
         YOUTUBE -> "油管"
-        EXTRACT -> "本地提取"
+        EXTRACT -> "本地"
         FAV -> "收藏"
         else -> "音频坊"
     }

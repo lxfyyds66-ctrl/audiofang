@@ -1,24 +1,75 @@
 package com.audiofang.app
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
-import androidx.media3.exoplayer.ExoPlayer
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 /**
  * 后台播放服务。
  *
- * 选 Media3 的 MediaSessionService 而不是自己包 MediaPlayer，是为了把最容易出兼容问题的
- * 三件事交给框架：前台通知（含播放/暂停/上下曲与进度条）、锁屏与蓝牙的 MediaSession 控制、
- * 以及音频焦点与becomingNoisy。自己写这套在 Android 10~14 各 ROM 上翻车概率很高。
- *
- * 通知由 Media3 的 MediaNotificationManager 自动发出并负责 startForeground，
- * 所以这里不需要手写通知代码；清单里必须声明 foregroundServiceType="mediaPlayback"
- * 并加 FOREGROUND_SERVICE_MEDIA_PLAYBACK 权限，否则 Android 14 上起服务直接崩。
+ * 选 MediaSessionService 而不是自己包 MediaPlayer，是为了把音频焦点、becomingNoisy、
+ * 锁屏与蓝牙的 MediaSession 控制交给框架。但通知栏这张卡片 v1.5.6 起改为自己画
+ * （见 [AudioNotifier]）：实测 Media3 默认通知在 OriginOS 上既不显示封面也没有进度线，
+ * 而 media3-session 整个 jar 里没有任何 ProgressStyle/setProgress/ProgressBar 引用，
+ * 说明默认实现压根没画。这里保留 MediaSession（锁屏与系统媒体控制照旧走会话），
+ * 只把通知的呈现换成自定义 RemoteViews，并每秒推一次进度。
  */
 class AudioPlayerService : MediaSessionService() {
     private var session: MediaSession? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var notifier: AudioNotifier
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val s = session ?: return
+            onUpdateNotification(s)
+            if (s.player.isPlaying) handler.postDelayed(this, 1000)
+        }
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            handler.removeCallbacks(ticker)
+            if (isPlaying) handler.post(ticker) else session?.let { onUpdateNotification(it) }
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            session?.let { onUpdateNotification(it) }
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_IS_PLAYING_CHANGED
+                )
+            ) {
+                session?.let { onUpdateNotification(it) }
+            }
+        }
+    }
+
+    /** 通知上三个按钮走应用内广播，不依赖厂商系统对媒体动作的实现。 */
+    private val commands = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val p = session?.player ?: return
+            when (intent?.action) {
+                AudioNotifier.ACTION_PREV -> p.seekToPrevious()
+                AudioNotifier.ACTION_NEXT -> p.seekToNext()
+                AudioNotifier.ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -26,13 +77,22 @@ class AudioPlayerService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        // 封面：SimpleBitmapLoader 只走 HTTP，读不到我们存在 cacheDir 的本地封面，
-        // 所以换成自己的加载器（file:// 本地解码，其余走网络）。
+        // 封面：SimpleBitmapLoader 只走 HTTP，读不到存在 cacheDir 的本地封面，换成自己的加载器
         session = MediaSession.Builder(this, player)
             .setBitmapLoader(CoverBitmapLoader(applicationContext))
             .build()
-        // 音效必须挂在同一个 audioSessionId 上，否则改了没声音变化
         AudioFx.attach(player.audioSessionId)
+        player.addListener(listener)
+
+        notifier = AudioNotifier(applicationContext) { session?.let { onUpdateNotification(it) } }
+        setMediaNotificationProvider(notifier)
+
+        val filter = IntentFilter().apply {
+            addAction(AudioNotifier.ACTION_PREV)
+            addAction(AudioNotifier.ACTION_TOGGLE)
+            addAction(AudioNotifier.ACTION_NEXT)
+        }
+        ContextCompat.registerReceiver(this, commands, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -47,8 +107,12 @@ class AudioPlayerService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        session?.run { release() }
+        handler.removeCallbacks(ticker)
+        runCatching { unregisterReceiver(commands) }
+        session?.player?.removeListener(listener)
+        session?.release()
         session = null
+        AudioFx.release()
         super.onDestroy()
     }
 }

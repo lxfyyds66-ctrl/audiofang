@@ -154,6 +154,36 @@ def main():
     check("session has custom BitmapLoader", "setBitmapLoader(" in svc,
           "本地封面 file:// 需要自定义 loader，否则通知栏大图标取不到")
 
+    # ---- v1.5.7 断言 ----
+    pp2 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                  encoding="utf-8").read()
+    check("row root has MATCH_PARENT LayoutParams",
+          re.search(r"RecyclerView\.LayoutParams\(\s*ViewGroup\.LayoutParams\.MATCH_PARENT", pp2) is not None,
+          "条目根视图没设宽度，删除图标会跟随文字而非固定右列")
+    check("title shows full name", "maxLines = 6" in pp2 and "TruncateAt" not in pp2,
+          "标题仍被单行省略，名称显示不完整")
+    check("filter label is 本地 not 提取", 'EXTRACT to "本地"' in pp2, "筛选标签未改成「本地」")
+    check("AudioLibrary label 本地",
+          'EXTRACT -> "本地"' in io.open(os.path.join(SRC, "java", "com", "audiofang", "app",
+                                                       "AudioLibrary.kt"), encoding="utf-8").read(),
+          "platformLabel 未同步改成「本地」")
+
+    svc2 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                   encoding="utf-8").read()
+    check("custom MediaNotification.Provider installed",
+          "setMediaNotificationProvider(" in svc2,
+          "仍用 Media3 默认通知，OriginOS 上不画封面与进度")
+    check("notification ticker present", "postDelayed" in svc2 or "Notifier" in svc2,
+          "没有每秒刷新通知进度的循环")
+    check("notif layout exists",
+          os.path.exists(os.path.join(SRC, "res", "layout", "notif_audio.xml")),
+          "自定义通知布局缺失")
+    notif = (os.path.join(SRC, "res", "layout", "notif_audio.xml"))
+    if os.path.exists(notif):
+        nx = io.open(notif, encoding="utf-8").read()
+        check("notif has ProgressBar", "ProgressBar" in nx, "通知里没有进度条控件")
+        check("notif has ImageView for artwork", "ImageView" in nx, "通知里没有封面控件")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

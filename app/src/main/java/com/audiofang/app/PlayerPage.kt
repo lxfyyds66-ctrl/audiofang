@@ -316,7 +316,7 @@ class PlayerPage(
             AudioLibrary.BILI to "B站",
             AudioLibrary.DOUYIN to "抖音",
             AudioLibrary.YOUTUBE to "油管",
-            AudioLibrary.EXTRACT to "提取",
+            AudioLibrary.EXTRACT to "本地",
             AudioLibrary.FAV to "收藏"
         )
         filterRow.removeAllViews()
@@ -435,6 +435,11 @@ class PlayerPage(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, (12 * d).toInt(), 0, (12 * d).toInt())
+                // 必须显式给条目根视图 MATCH_PARENT，否则 LinearLayoutManager 用默认的
+                // WRAP_CONTENT，整行按内容收缩，weight=1 失效，删除图标就会跟着文字跑
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             }
             val texts = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -442,8 +447,8 @@ class PlayerPage(
             }
             val title = TextView(parent.context).apply {
                 textSize = 14f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                // 名称完整显示：不限行数、不省略（长标题换行，行高自适应）
+                maxLines = 6
                 UiTheme.body(this)
             }
             val meta = TextView(parent.context).apply {
