@@ -1,25 +1,19 @@
 package com.audiofang.app
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.media.app.NotificationCompat as MediaNotificationCompat
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaNotification
@@ -29,15 +23,12 @@ import com.google.common.collect.ImmutableList
 /**
  * 播放通知。
  *
- * 为什么要自绘这一层：实测在 OriginOS 上，交回 Media3 默认 provider（v1.5.9）之后通知只剩
- * 三个标准按钮，既没有进度线也没有封面；而 v1.5.7/1.5.8 自绘层在时进度线是画出来的。
- * 也就是说系统媒体卡片会不会给进度线由 ROM 决定，应用能确定控制的只有自己那层视图。
- * 所以这里两条路同时铺：
- *   - 自绘内容视图：封面、进度条、时间、五个按钮（含 ±15 秒）
- *   - MediaStyle + sessionCompatToken：保住锁屏控件与系统媒体控制
+ * 为什么必须自己按秒刷新：v1.6.0 依赖 Media3 在状态变化时重建通知，实测进度条会停在
+ * 一次快照上不动。这里保留 provider（Media3 仍然负责前台服务的通知归属），
+ * 同时暴露 [push] 让服务的 ticker 直接以同一 notificationId 重投，
+ * 保证进度线是"活的"，不受 ROM 是否周期重建通知影响。
  *
- * 封面一律内联成 Bitmap（setImageViewBitmap / setLargeIcon），不传 URI：
- * system_server 没有权限打开本应用私有目录，file:// 必然取不到图。
+ * MediaStyle + 会话 token 仍然设置，锁屏控件与系统媒体控制照旧可用。
  */
 class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
 
@@ -47,8 +38,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         private const val TAG = "AudioNotifier"
     }
 
-    private val artCache = LruCache<String, Bitmap>(12)
-    private var placeholder: Bitmap? = null
+    private var session: MediaSession? = null
 
     init {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -73,24 +63,35 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         actionFactory: MediaNotification.ActionFactory,
         callback: MediaNotification.Provider.Callback
     ): MediaNotification {
-        val p = session.player
+        this.session = session
+        return MediaNotification(NOTIFICATION_ID, build(session.player))
+    }
+
+    /** 由服务 ticker 每秒调用：绕开「状态没变化就不重建通知」的行为。 */
+    @SuppressLint("MissingPermission")  // 清单已声明 POST_NOTIFICATIONS
+    fun push() {
+        val s = session ?: return
+        runCatching {
+            NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, build(s.player))
+        }.onFailure { Log.w(TAG, "push failed: ${it.message}") }
+    }
+
+    private fun build(p: Player): Notification {
         val meta = p.currentMediaItem?.mediaMetadata
         val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "音频坊"
         val dur = if (p.duration > 0) p.duration else 0L
         val pos = p.currentPosition.coerceAtLeast(0L)
-
-        val art = artwork(meta, title)
+        val timeText = if (dur > 0)
+            AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur)
+        else AudioLibrary.clockText(pos)
 
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
             setTextViewText(R.id.notifTitle, title)
-            setTextViewText(R.id.notifTime,
-                if (dur > 0) AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur)
-                else AudioLibrary.clockText(pos))
+            setTextViewText(R.id.notifTime, timeText)
             setInt(R.id.notifProgress, "setMax", if (dur > 0) dur.toInt() else 100)
             setInt(R.id.notifProgress, "setProgress",
-                if (dur > 0) pos.toInt().coerceAtMost(dur.toInt()) else 0)
+                if (dur > 0) minOf(pos, dur).toInt() else 0)
             setImageViewResource(R.id.notifPlay, if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            if (art != null) setImageViewBitmap(R.id.notifArt, art)
             setOnClickPendingIntent(R.id.notifRewind, pi(AudioPlayerService.ACTION_REWIND, 31))
             setOnClickPendingIntent(R.id.notifPrev, pi(AudioPlayerService.ACTION_PREV, 32))
             setOnClickPendingIntent(R.id.notifPlay, pi(AudioPlayerService.ACTION_TOGGLE, 33))
@@ -98,16 +99,14 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             setOnClickPendingIntent(R.id.notifForward, pi(AudioPlayerService.ACTION_FASTFORWARD, 35))
         }
 
-        val style = MediaNotificationCompat.MediaStyle()
-            .setShowActionsInCompactView(1, 2, 3)
-        runCatching { style.setMediaSession(session.sessionCompatToken) }
+        val style = MediaNotificationCompat.MediaStyle().setShowActionsInCompactView(1, 2, 3)
+        runCatching { session?.let { style.setMediaSession(it.sessionCompatToken) } }
             .onFailure { Log.w(TAG, "session token unavailable: ${it.message}") }
 
-        val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
+        return NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentTitle(title)
-            .setContentText(if (dur > 0)
-                AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur) else "音频坊播放中")
+            .setContentText(timeText)
             .setStyle(style)
             .setCustomContentView(views)
             .setCustomBigContentView(views)
@@ -122,13 +121,11 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
+            .setWhen(if (dur > 0) pos else System.currentTimeMillis())
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .apply { if (art != null) setLargeIcon(art) }
             .build()
-
-        return MediaNotification(NOTIFICATION_ID, n)
     }
 
     private fun pi(action: String, code: Int): PendingIntent {
@@ -144,60 +141,5 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         }
         return PendingIntent.getActivity(ctx, 20, i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    }
-
-    private fun artwork(meta: MediaMetadata?, key: String): Bitmap? {
-        meta?.artworkData?.let { bytes ->
-            if (bytes.isNotEmpty()) {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
-            }
-        }
-        val cacheKey = "art:" + key
-        artCache.get(cacheKey)?.let { return it }
-        val bmp = meta?.artworkUri?.let { uri ->
-            runCatching {
-                if (uri.scheme == "file") BitmapFactory.decodeFile(uri.path)
-                else {
-                    val conn = java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection
-                    CoverStore.applyReferer(conn, uri.toString())
-                    conn.connectTimeout = 5_000
-                    conn.readTimeout = 8_000
-                    val bytes = conn.inputStream.use { it.readBytes() }
-                    conn.disconnect()
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }
-            }.onFailure { Log.w(TAG, "artwork load failed: ${it.message}") }.getOrNull()
-        }
-        if (bmp != null) {
-            artCache.put(cacheKey, bmp)
-            return bmp
-        }
-        return placeholderBitmap()
-    }
-
-    /** 没封面时给一张品牌色波形占位图，避免系统回退成安卓机器人图标。 */
-    private fun placeholderBitmap(): Bitmap? {
-        placeholder?.let { return it }
-        return runCatching {
-            val s = 192
-            val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
-            val c = Canvas(b)
-            val pt = Paint(Paint.ANTI_ALIAS_FLAG)
-            pt.shader = LinearGradient(0f, 0f, s.toFloat(), s.toFloat(),
-                intArrayOf(0xFF2B53C9.toInt(), 0xFF0E8F86.toInt()), null, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, s.toFloat(), s.toFloat(), pt)
-            pt.shader = null
-            pt.color = 0xFFFFFFFF.toInt()
-            val widths = floatArrayOf(0.09f, 0.055f, 0.12f, 0.06f, 0.09f)
-            val heights = floatArrayOf(0.34f, 0.58f, 0.80f, 0.50f, 0.30f)
-            var x = s * 0.16f
-            for (i in widths.indices) {
-                val h = s * heights[i]
-                val w = s * widths[i] * 0.5f
-                c.drawRoundRect(x, (s - h) / 2, x + w, (s + h) / 2, w / 2, w / 2, pt)
-                x += w * 2.4f
-            }
-            b
-        }.getOrNull()?.also { placeholder = it }
     }
 }

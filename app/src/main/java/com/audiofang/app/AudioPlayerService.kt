@@ -53,7 +53,10 @@ class AudioPlayerService : MediaSessionService() {
     private val ticker = object : Runnable {
         override fun run() {
             val s = session ?: return
+            // 双保险刷新：Media3 侧重投 + 自己按同一 notificationId 直投。
+            // 只依赖前者时实测进度线会停在某次快照上不动（1.6.0 用户反馈）。
             onUpdateNotification(s)
+            if (::notifier.isInitialized) notifier.push()
             if (s.player.isPlaying) handler.postDelayed(this, 1000)
         }
     }
@@ -61,11 +64,13 @@ class AudioPlayerService : MediaSessionService() {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             handler.removeCallbacks(ticker)
-            if (isPlaying) handler.post(ticker)
+            // 暂停也要立刻刷一次，否则按钮停在播放态、进度停在旧位置
+            handler.post(ticker)
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             session?.let { onUpdateNotification(it) }
+            if (::notifier.isInitialized) notifier.push()
         }
     }
 
@@ -160,7 +165,9 @@ class AudioPlayerService : MediaSessionService() {
                         eventHandler,
                         eventListener,
                         AudioCapabilities.getCapabilities(context),
-                        Binaural.processor
+                        // 顺序：先均衡后空间渲染。两者都是自研软件处理器，
+                        // 不再依赖厂商效果器（1.6.0 实测 DP 构造成功但完全不出声变化）
+                        Eq.processor, Binaural.processor
                     )
                 )
             }

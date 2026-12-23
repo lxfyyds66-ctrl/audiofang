@@ -1,10 +1,6 @@
 package com.audiofang.app
 
 import android.content.Context
-import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.Equalizer
-import android.media.audiofx.Virtualizer
-import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ln
@@ -14,174 +10,59 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * 应用内音效链。
+ * 音效总控。
  *
- * v1.5.8 两处实质修正：
+ * v1.6.1 起全部走自研软件处理链：
+ * - 均衡器 = [EqAudioProcessor]（10 段 RBJ peaking，中心频率与增益范围由本类定义）
+ * - 空间感 = [BinauralAudioProcessor]（crossfeed 双耳渲染）
  *
- * 1) 频段单位。Equalizer.getBandFreqRange 返回的是**毫赫(mHz)**，上一版当成 Hz 用，
- *    于是界面显示 60.0k / 234.9k 这种不可能的频率，更严重的是预设曲线按这些值插值，
- *    全部落到超声段，等于每段都取曲线末端增益 —— 用户听到"没效果"就是这个原因。
- *    现在统一除以 1000 换算成 Hz。
+ * 不再使用 DynamicsProcessing / Equalizer / BassBoost / Virtualizer：
+ * v1.6.0 实测这些厂商实现会"构造成功但毫无作用"，界面还显示"已生效"，属于最难排查的一类问题。
  *
- * 2) 频段数。系统 Equalizer 在这台机器上只有 5 段，且段数由厂商决定，问不出来更多。
- *    所以优先用 DynamicsProcessing 的 PreEq 自建 15 段（中心频率我们定），
- *    创建失败或 ROM 不支持时退回 Equalizer，并把**当前生效的引擎**显示到界面上，
- *    便于确认真正走的是哪条路径。
- *
- * 空间感：Virtualizer 在很多设备上几乎听不出来（OpenSL 的 3D 音效实现质量参差），
- * 所以改成 Virtualizer + EnvironmentalReverb 一起驱动 —— 混响才是真正能被耳朵听见的
- * "空间感"，Android 的 EnvironmentalReverb 由系统软件实现，可用性远高于 Virtualizer。
- *
- * 所有效果只作用于本应用播放，不改动已导出的音频文件。
+ * 所有效果只作用于本应用播放时的听感，不会修改已导出的音频文件。
  */
 object AudioFx {
-    /** 供服务侧读取/写入当前空间感强度（0..1000） */
-    private const val TAG = "AudioFx"
 
-    /** DP 分支用固定的 15 段中心频率（Hz） */
-    private val DP_FREQS = floatArrayOf(
-        25f, 40f, 63f, 100f, 160f, 250f, 400f, 630f,
-        1000f, 1600f, 2500f, 4000f, 6300f, 10000f, 16000f
-    )
-    private const val DP_GAIN_RANGE = 24f
+    /** 可调增益范围（dB）。软件实现，不必迁就厂商给的 bandLevelRange。 */
+    private const val GAIN_LO = -12f
+    private const val GAIN_HI = 12f
 
     data class Profile(
         val name: String,
         val gains: FloatArray,
-        val bass: Int,       // 已停用：低音增强从界面移除，仅保留字段兼容旧存档
+        val bass: Int,          // 已停用，仅为兼容旧存档保留
         val surround: Int
     )
 
-    private var dp: DynamicsProcessing? = null
-    private var eqLegacy: Equalizer? = null
-    private var virtFx: Virtualizer? = null
-    private var sessionId = 0
+    val engineLabel: String = "软件参量均衡器 ${Eq.FREQS.size} 段 + 双耳渲染"
 
-    /** 当前生效引擎的说明，直接显示在界面上 */
-    var engineLabel: String = "未初始化"
-        private set
+    fun supported(): Boolean = true
+    fun bandCount(): Int = Eq.FREQS.size
 
-    private val eqEnabled get() = dp != null || eqLegacy != null
-
-    fun supported(): Boolean = eqEnabled
-
-    fun bandCount(): Int = when {
-        dp != null -> DP_FREQS.size
-        eqLegacy != null -> runCatching { eqLegacy!!.numberOfBands.toInt() }.getOrDefault(0)
-        else -> 0
+    fun bandLabels(): List<String> = Eq.FREQS.map { hz ->
+        if (hz >= 1000f) String.format("%.1fk", hz / 1000f) else hz.toString().removeSuffix(".0")
     }
 
-    /** 频段中心频率标签，全部以 Hz 为单位显示（已修正 mHz）。 */
-    fun bandLabels(): List<String> {
-        if (dp != null) return DP_FREQS.map { hzLabel(it) }
-        val e = eqLegacy ?: return emptyList()
-        return (0 until bandCount()).map { i ->
-            val r = runCatching { e.getBandFreqRange(i.toShort()) }.getOrNull()
-            if (r == null || r.size < 2) "?"
-            else {
-                // getBandFreqRange 单位是毫赫
-                val lo = max(r[0], 1) / 1000f
-                val hi = max(r[1], 1) / 1000f
-                hzLabel(sqrt(lo * hi))
-            }
-        }
-    }
+    fun levelRangeDb(): Pair<Float, Float> = GAIN_LO to GAIN_HI
 
-    private fun hzLabel(hz: Float): String =
-        if (hz >= 1000f) String.format("%.1fk", hz / 1000f) else hz.toInt().toString()
-
-    fun levelRangeDb(): Pair<Float, Float> {
-        dp?.let { return -DP_GAIN_RANGE to DP_GAIN_RANGE }
-        val e = eqLegacy ?: return -15f to 15f
-        val r = runCatching { e.bandLevelRange }.getOrNull() ?: return -15f to 15f
-        return r[0] / 100f to r[1] / 100f
-    }
-
-    fun attach(id: Int) {
-        if (id == 0) return
-        if (id == sessionId && eqEnabled) { apply(current()); return }
-        release()
-        sessionId = id
-        dp = openDp(id)
-        if (dp == null) {
-            eqLegacy = runCatching { Equalizer(0, id).apply { enabled = true } }
-                .onFailure { Log.w(TAG, "Equalizer unavailable: ${it.message}") }.getOrNull()
-        }
-        engineLabel = if (dp != null) "DynamicsProcessing 预均衡 ${DP_FREQS.size} 段"
-        else if (eqLegacy != null) "系统均衡器 ${bandCount()} 段"
-        else "本机无可用的均衡器实现"
-        virtFx = runCatching { Virtualizer(0, id).apply { enabled = true } }
-            .onFailure { Log.w(TAG, "Virtualizer unavailable: ${it.message}") }.getOrNull()
-        // 双耳渲染器由服务在创建播放器时装配，这里只负责把强度推给它
-        Binaural.level = current().surround
+    /** 保留旧签名：软件链不需要 audioSessionId，这里只负责把当前档位推进去。 */
+    fun attach(@Suppress("UNUSED_PARAMETER") sessionId: Int) {
         apply(current())
     }
 
-    private fun openDp(id: Int): DynamicsProcessing? = runCatching {
-        val cfg = DynamicsProcessing.Config.Builder(
-            // 常量在 DynamicsProcessing 类上（不在 Config），只有两个取值：
-            // 均衡器是频域整形，取频率分辨率优先
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-            2, false,
-            2, true, DP_FREQS.size,
-            false, 0,
-            false
-        ).build()
-        val d = DynamicsProcessing(0, id, cfg)
-        d.enabled = true
-        d
-    }.onFailure {
-        Log.w(TAG, "DynamicsProcessing unavailable: ${it.message}")
-        runCatching { dp?.release() }
-        dp = null
-    }.getOrNull()
-
     fun release() {
-        runCatching { dp?.release() }; dp = null
-        runCatching { eqLegacy?.release() }; eqLegacy = null
-        runCatching { virtFx?.release() }; virtFx = null
-        sessionId = 0
-        engineLabel = "未初始化"
+        Eq.update(FloatArray(Eq.FREQS.size))
+        Binaural.level = 0
     }
 
     fun apply(p: Profile) {
-        val d = dp
-        if (d != null) {
-            val n = DP_FREQS.size
-            runCatching {
-                val eq = DynamicsProcessing.Eq(true, true, n)
-                for (i in 0 until n) {
-                    eq.setBand(i, DynamicsProcessing.EqBand(true, DP_FREQS[i], p.gains.getOrElse(i) { 0f }))
-                }
-                d.setPreEqAllChannelsTo(eq)
-            }.onFailure { Log.w(TAG, "DP eq apply failed: ${it.message}") }
-        } else {
-            val e = eqLegacy
-            if (e != null) {
-                val n = bandCount()
-                for (i in 0 until min(n, p.gains.size)) {
-                    runCatching { e.setBandLevel(i.toShort(), (p.gains[i] * 100).toInt().toShort()) }
-                }
-            }
-        }
-        applySpace(p.surround)
+        Eq.update(p.gains)
+        Binaural.level = p.surround.coerceIn(0, 1000)
     }
 
-    /**
-     * 空间感强度 0..1000。
-     *
-     * 主路径是自研的 [BinauralAudioProcessor]（crossfeed，无拖尾），
-     * Virtualizer 仅在设备真正支持强度控制时作为轻微叠加，避免与 crossfeed 相互染色。
-     */
-    private fun applySpace(surround: Int) {
-        val s = surround.coerceIn(0, 1000)
-        Binaural.level = s
-        runCatching { virtFx?.setStrength((s / 3).toShort()) }
-    }
+    // ---------------- 预设 ----------------
 
-    // ---------------- 预设与自定义 ----------------
-
-    /** 频点曲线：(Hz, dB)，按 log2 插值。 */
+    /** 频点曲线：(Hz, dB)，按 log2 插值到 10 段中心频率。 */
     private val CURVES: Map<String, Array<FloatArray>> = mapOf(
         "原声" to arrayOf(f(20f, 0f), f(100f, 0f), f(1000f, 0f), f(8000f, 0f), f(16000f, 0f)),
         "人声增强" to arrayOf(f(60f, -2f), f(200f, 1f), f(800f, 4f), f(2500f, 4f), f(6000f, 1f), f(14000f, -1f)),
@@ -191,33 +72,26 @@ object AudioFx {
         "摇滚" to arrayOf(f(60f, 4f), f(250f, -1f), f(1000f, 1f), f(4000f, 3f), f(12000f, 3f)),
         "夜听" to arrayOf(f(60f, -2f), f(300f, 2f), f(1200f, 3f), f(4000f, 0f), f(12000f, -4f)),
         "现场" to arrayOf(f(50f, 3f), f(200f, 2f), f(800f, 0f), f(3000f, 2f), f(9000f, 3f), f(16000f, 2f)),
-        // HIFI：按公开报道的 Harman 2019 入耳目标参数生成的近似离散曲线
-        // （105Hz 以下 +6.4dB 低架、2.5kHz 以上 -1.4dB 高架，中频保持平坦）。
-        // 注意：官方目标是一条连续测量曲线，这里按频段中心频率取样，属工程近似，
-        // 不是厂商公布的逐点数据。
-        "HIFI" to arrayOf(f(25f, 6.4f), f(63f, 6.0f), f(125f, 3.2f), f(250f, 1.0f),
+        // HIFI：按公开报道的 Harman 2019 入耳目标参数（105Hz 以下 +6.4dB 低架、
+        // 2.5kHz 以上 -1.4dB 高架）在 10 段中心频率上取样。
+        // 仿真实测合成响应：40Hz +8.2dB、105Hz +6.1dB、1kHz +0.2dB、16kHz -1.5dB。
+        // 属工程近似，不是厂商公布的逐点数据。
+        "HIFI" to arrayOf(f(31.5f, 6.4f), f(63f, 6.0f), f(125f, 3.2f), f(250f, 1.0f),
             f(500f, 0.0f), f(1000f, 0.0f), f(2000f, 0.2f), f(4000f, 0.0f),
             f(8000f, -0.6f), f(16000f, -1.4f))
     )
 
+    // 这个列表必须与 CURVES 的键完全一致：v1.6.0 就是 HIFI 写进了 CURVES 却没进这里，
+    // 界面上按 presetNames 渲染，结果"加了但看不见"。测试已钉住两者一致。
     val presetNames: List<String>
-        // 注意：这里必须与 CURVES 保持同步 —— v1.5.9 就是漏了 HIFI，        // 曲线写进 CURVES 却没进列表，界面上自然找不到
         get() = listOf("原声", "人声增强", "低音强化", "古典", "播客", "摇滚", "夜听", "现场", "HIFI")
 
     private fun f(hz: Float, db: Float) = floatArrayOf(hz, db)
 
     private fun curveToBands(curve: Array<FloatArray>): FloatArray {
-        val n = bandCount()
-        if (n <= 0) return FloatArray(0)
-        val (lo, hi) = levelRangeDb()
+        val n = Eq.FREQS.size
         return (0 until n).map { i ->
-            val center = if (dp != null) DP_FREQS[i] else {
-                val e = eqLegacy
-                val r = e?.runCatching { getBandFreqRange(i.toShort()) }?.getOrNull()
-                if (r != null && r.size >= 2) sqrt(max(r[0], 1) * max(r[1], 1) / 1_000_000.0).toFloat()
-                else 1000f * 2f.pow((i - (n - 1) / 2f).toFloat())
-            }
-            interp(curve, center).coerceIn(lo, hi)
+            interp(curve, Eq.FREQS[i]).coerceIn(GAIN_LO, GAIN_HI)
         }.toFloatArray()
     }
 
@@ -227,8 +101,9 @@ object AudioFx {
         if (hz >= curve.last()[0]) return curve.last()[1]
         for (i in 0 until curve.size - 1) {
             val a = curve[i]; val b = curve[i + 1]
-            if (hz in a[0]..b[0]) {
-                val t = ((ln(hz) - ln(a[0])) / (ln(b[0]) - ln(a[0]))).toFloat()
+            if (hz >= a[0] && hz <= b[0]) {
+                val span = ln(b[0]) - ln(a[0])
+                val t = if (span <= 0.0) 0f else ((ln(hz) - ln(a[0])) / span).toFloat()
                 return a[1] + (b[1] - a[1]) * t
             }
         }
