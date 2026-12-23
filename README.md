@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.6**（versionCode 49）
+当前版本：**v1.6.7**（versionCode 50）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.6 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.6/audiofang-v1.6.6-arm64.apk>
 - **v1.6.5 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.5/audiofang-v1.6.5-arm64.apk>
 - **v1.6.4 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.4/audiofang-v1.6.4-arm64.apk>
 - **v1.6.3 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.3/audiofang-v1.6.3-arm64.apk>
@@ -29,31 +30,38 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.6（当前版本，待 CI 发布）
+### v1.6.7（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.6-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,745,727 字节） |
+| 文件名 | `audiofang-v1.6.7-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,739,467 字节，比 v1.6.6 少 6,260 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.6 按用户真机反馈做五处修改：
-> ① 状态栏/卡片行首图标还是安卓机器人——`setSmallIcon(资源 id)` 的 vector 带 `android:tint`，
-> 由 system_server 解析时失败，系统不报错而是直接回落默认图标；现在改传
-> `IconCompat.createWithBitmap()` 的自绘单色剪影，兜底资源去掉 tint；
-> ② 卡片应用名下面那一格改为原视频缩略图，取不到时退回**应用图标**
-> （不再用自绘波形占位图，避免出现第三个陌生图形）；
-> ③ 按要求**隐藏卡片上的"刷新 #N"文字**（内部计数保留）；
-> ④ **「上一曲」不再先回本条开头**——`Player.seekToPrevious()` 在当前位置靠后时
-> 语义是"回到本条开头"，改为按索引显式 `seekTo(index-1, 0)`，
-> 通知自绘按钮、系统卡片命令、App 内播放条三处统一；
-> ⑤ 按要求**移除「空间感」可调项**（滑杆删除、处理器恒为旁路），EQ 与预设不变。
-> 进度条上叠 12 个等宽点击区实现"点哪跳到哪"。
-> 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+> v1.6.7 修 B站封面，并按要求做了一次精简：
+> ① **B站链接读不到封面**是三个自写 bug 叠加，与平台无关：`CoverStore.save()` 算完
+> `real = normalize(url)` 却仍拿原始 `url` 发请求（归一化白做）；B站 `pic` 常是
+> `http://i0.hdslb.com/...` 而 `HttpURLConnection` 不跨协议跟随 http→https 跳转；
+> 入库显示名经 `safeName(stem)` 而封面键用原始 `stem`，标题含 `/ : " * ?` 任一字两边键永远不同
+> （抖音、油管因传参前已净化才碰巧对上）。现在统一以入库名为键、手工跟随跳转（上限 3 跳）。
+> **注意：老条目的封面此前就没存下来，升级后需重新提取一次才会出图。**
+> ② **卡片首行仍是默认小机器人**——上一版传的是我自绘的剪影，现在渲染桌面同一个应用图标成位图传入。
+> ③ **精简**：删掉强度恒为 0 的 `BinauralAudioProcessor` 空跑链与为它存在的自定义
+> `RenderersFactory`（回到 Media3 默认渲染器，顺带恢复 offload 省电路径），
+> 并清掉 `coverMap`、`kind()`、`status()`、`label()`、`localUri()`、`fetchNow()`
+> 这些只写不读、从未接到界面的死代码。
+> EQ、预设、通知按钮与进度点按定位均保持不变。
 
+### v1.6.6
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.6-arm64.apk` |
+| 大小 | 89,745,727 字节（约 85.6 MiB） |
+| SHA-256 | `b3403614da208605b68839078b9e35f51b1c68634343c48e2091566ad3170bc9` |
 ### v1.6.5
 
 | 项目 | 值 |
@@ -462,8 +470,6 @@ app/src/main/java/com/audiofang/app/
 ├── Favorites.kt           收藏夹：多收藏归属、重命名/删除、失效项清理（存 Prefs.favJson）
 ├── AudioFx.kt             系统均衡器 + 低音/环绕：预设曲线按频段中心频率插值，可命名保存
 ├── SoundActivity.kt       音效设置页：预设 + 逐段滑杆 + 自定义档位管理
-├── BinauralAudioProcessor.kt 双耳 crossfeed：低通遮挡 + 全通去梳 + ITD 延迟，0 强度逐样本透传
-├── Binaural.kt            空间感强度的进程内交接点（界面主线程写、播放器线程读）
 ├── AudioFx.kt             音效总控：DynamicsProcessing PreEq + 回读自检 + 预设曲线与自定义档位
 ├── CoverStore.kt          封面抓取与本地缓存 + 喂给 Media3 的 BitmapLoader
 ├── AudioNotifier.kt       自绘播放通知：封面位图 + 进度条 + 五个按钮（含 ±15 秒），并保留 MediaStyle 会话
@@ -952,9 +958,9 @@ v1.6.3/1.6.4 只把图塞进自绘 `ImageView`，系统卡片那一格一直回�
 
 旧逻辑按字段名子串匹配 `cover / video_img / thumb`，而 `author.avatar_thumb` 同样含 `thumb`。
 新增 `coverWalk` 按来源分级：`video` 节点下的 cover(0) ＞ 其它 cover(1) ＞ 作者头像(2)，取最小者；
-`takeCover` 返回 `(url, kind)`，`CoverStore` 以 `kind|url` 存入 coverMap，
-界面 label 能区分「视频画面」与「作者头像兜底」。加前缀后 `status` 的空值判定必须跟着改，
-否则会把所有记录误判为无效——这条也钉了断言。
+早期版本还把类型以 `kind|url` 写进 coverMap 充当诊断，说是要让界面区分「视频画面」与
+「作者头像兜底」；但界面上从来没有任何地方读它，属于只写不读，v1.6.7 已连字段一并删除
+（判据见第 30 条）。分级取源本身保留：视频画面优先，作者头像仅在拿不到画面时兜底。
 
 **四、"空间感没效果"是设计定位问题。**
 
@@ -996,6 +1002,37 @@ v1.6.6 改为显式 `seekTo(index - 1, 0)`，并统一三处入口：
 
 > 与第 28 条同理：**平台默认语义与用户预期不一致时，要显式覆写，并让每一处入口保持一致。**
 
+### 30. 封面失败的三个真因，以及"精简"该删的是只写不读的东西
+
+B站没封面与平台无关，三个原因全在自己代码里，且都能静态复现：
+
+1. **归一化算了没用**：`save()` 里 `val real = normalize(url)`，发请求却写
+   `java.net.URL(url)`，归一化白做。
+2. **跨协议跳转不会自动跟随**：`HttpURLConnection.instanceFollowRedirects` 不跟 http→https，
+   而 B站图床正是这么跳，于是必然非 2xx。现在手工读 `Location` 跟随，上限 3 跳防环。
+3. **键与显示名不同源**：入库名是 `safeName(stem)`（替换非法字符、截 80 码点），
+   封面键却用原始 `stem`，播放时再按 `stripExt(显示名)` 反查。标题里只要有一个 `/` 或 `:`
+   两边就永远对不上——抖音、油管因传参前已 `safeName` 才碰巧一致，所以表现为"只有 B站没封面"。
+   现在统一用 `saved.substringBeforeLast(".")` 做键。
+
+正因为键是在入库那一刻就对不上的，老条目的封面文件从来没写进磁盘，
+升级之后**需要重新提取一次**才会有图——这一条不修代码无法挽回。
+
+卡片首行图标：上一版传的是自绘波形剪影，用户要的就是 app 图标本身，
+现在把 `packageManager.getApplicationIcon()` 渲染成位图后用 `IconCompat.createWithBitmap` 传入。
+
+关于"去掉冗余和空跑代码"，本轮删的三类各有明确判据：
+
+- **每帧白跑**：`BinauralAudioProcessor` 强度被钉死为 0 却仍挂在音频链上，
+  连同为它存在的 `DefaultRenderersFactory` 子类一起删，回到默认渲染器。
+- **只写不读**：`Prefs.coverMap` 与 `CoverStore.kind()/status()/label()`。
+  README 曾把它们写成诊断能力，实际没有任何界面读取——这种"文档说有、代码里没出口"的接口
+  比不写更坏，因为它会让后来的人拿不存在的能力去判断问题。
+- **无引用旁支**：`localUri()`、`fetchNow()`，以及不再展示的 `seq`、`latest` 字段。
+
+删完还收回了一个此前被牺牲的能力：自定义渲染器工厂会关掉 offload，回到默认渲染器后省电路径恢复。
+所以"精简"的收益不只是少几百行，也少一层每帧运行时开销。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -1019,9 +1056,9 @@ v1.6.6 改为显式 `seekTo(index - 1, 0)`，并统一三处入口：
     切档位后追加 `回读 bX 期望+Y 实得+Z ✓/✗`。
     若显示"设备未接受任何 EQ 架构（具体原因）"，说明该机拒绝全部八种组合，界面直说；
     把整行发我即可据原因继续定位。
-7. **音效链路不走 offload**：为保证软件均衡器与双耳渲染确定生效，音频走
-   `MediaCodecAudioRenderer` 的软件处理路径，功耗略高于系统旁路——
-   这是"效果可验证"与"省电"之间的主动取舍。
+7. **空间感渲染链已在 v1.6.7 移除**：均衡器仍走 `DynamicsProcessing`，但为软件处理器而建的
+   自定义 `RenderersFactory` 已删除，音频链回到 Media3 默认渲染器，offload 省电路径随之恢复；
+   日后若要恢复 crossfeed，需重新引入处理器链并重新评估功耗取舍。
 10. **音效频段数取决于设备接受的 DP 架构**：v1.6.2 起按 15 → 10 → 5 试探，
     以 `config.getPreEqBandCount()` 回读结果为准，界面显示实际段数。
 7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
