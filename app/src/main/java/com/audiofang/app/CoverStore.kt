@@ -28,7 +28,8 @@ object CoverStore {
 
     fun keyFor(platform: String, title: String): String = platform + "|" + title
 
-    private fun fileFor(ctx: Context, key: String): File {
+    /** 通知侧要按同一个键取本地封面文件 */
+    fun fileFor(ctx: Context, key: String): File {
         val md = MessageDigest.getInstance("SHA-1")
         val name = md.digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(File(ctx.cacheDir, DIR).apply { mkdirs() }, name)

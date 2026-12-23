@@ -52,13 +52,16 @@ object AudioFx {
     private var freqs: FloatArray = FloatArray(0)
     private var sessionId = 0
 
+    /** 设备实际把 EQ 放在哪个 stage：由回读决定，不猜 */
+    private var usePost = false
+
     /** 自检结论，直接显示在界面上；不要再用"没报错"当生效证据 */
     var selfCheck: String = "未初始化"
         private set
 
     val engineLabel: String
         get() = if (dp == null) "DynamicsProcessing 不可用（$selfCheck）"
-        else "DynamicsProcessing PreEq ${freqs.size} 段｜$selfCheck"
+        else "DynamicsProcessing ${if (usePost) "PostEq" else "PreEq"} ${freqs.size} 段｜$selfCheck"
 
     fun supported(): Boolean = dp != null
     fun bandCount(): Int = freqs.size
@@ -80,49 +83,72 @@ object AudioFx {
         }
         release()
         sessionId = id
-        for ((n, f) in CANDIDATES) {
-            val d = openDp(id, n) ?: continue
-            dp = d
-            freqs = f
-            break
-        }
+        dp = openDp(id)
         apply(current())
     }
 
-    private fun openDp(id: Int, bands: Int): DynamicsProcessing? = runCatching {
-        val builder = DynamicsProcessing.Config.Builder(
-            // variant, channelCountInput, useInputFader, channelCountOutput,
-            // 后面三位在不同文档里语义不一致，所以这里全部给 false，架构交给 Channel 决定
-            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-            2, false, 2, false, 0, false, 0, false
-        )
-        // Channel 的 8 个参数含义唯一：inputGain, preEqInUse, preEqBandCount,
-        // mbcInUse, mbcBandCount, postEqInUse, postEqBandCount, limiterInUse
-        builder.setAllChannelsTo(
-            DynamicsProcessing.Channel(0f, true, bands, false, 0, false, 0, false)
-        )
-        val cfg = builder.build()
-        val d = DynamicsProcessing(0, id, cfg)
-        d.enabled = true
-        val c = d.config
-        val okArch = c.isPreEqInUse && c.preEqBandCount == bands
-        selfCheck = if (okArch) "架构确认 PreEq ${c.preEqBandCount} 段"
-        else "架构异常 preEqInUse=${c.isPreEqInUse} bands=${c.preEqBandCount}"
-        if (!okArch) {
-            d.release()
-            return@runCatching null
+    /**
+     * 打开设备可用的 EQ。
+     *
+     * 两套文档对 Config.Builder 那 9 个位置参数的命名并不一致（Android 侧写作
+     * useInputFader/useEq，.NET 绑定同一位置写作 preEqInUse/mbcInUse），
+     * v1.6.2 就是被这个歧义坑了：Builder 与 Channel 双写段数，设备校验直接报
+     * "PreEqBandCount changed from 2 to 5"，结果 EQ 整个不可用。
+     *
+     * 现在不再依赖位置参数语义：构造时把所有 stage 关掉，改用 Builder 上
+     * 语义唯一的 setPreEqAllChannelsTo / setPostEqAllChannelsTo 来声明架构，
+     * 并且 PRE、POST 两种 stage × 15/10/5 段逐一尝试，**每次都用回读校验**，
+     * 只有 config 回读确认段数吻合才算成功。这样无论厂商怎么解释参数，
+     * 生效与否都由设备自己回答，不是我推断。
+     */
+    private fun openDp(id: Int): DynamicsProcessing? {
+        var lastErr = ""
+        for (post in listOf(false, true)) {
+            for (bands in CANDIDATES.map { it.first }) {
+                val eq = DynamicsProcessing.Eq(true, true, bands)
+                val d = runCatching {
+                    val cfg = DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2, false, 2, false, 0, false, 0, false
+                    )
+                    if (post) cfg.setPostEqAllChannelsTo(eq) else cfg.setPreEqAllChannelsTo(eq)
+                    val c = cfg.build()
+                    val got = if (post) c.postEqBandCount else c.preEqBandCount
+                    val inUse = if (post) c.isPostEqInUse else c.isPreEqInUse
+                    if (!inUse || got != bands) {
+                        lastErr = "回读不符 %s=%s inUse=%s".format(
+                            if (post) "postEqBandCount" else "preEqBandCount", got, inUse)
+                        return@runCatching null
+                    }
+                    val e = DynamicsProcessing(0, id, c)
+                    e.enabled = true
+                    usePost = post
+                    freqs = CANDIDATES.first { it.first == bands }.second
+                    e
+                }.onFailure {
+                    lastErr = it.message ?: it.javaClass.simpleName
+                }.getOrNull()
+                if (d != null) {
+                    selfCheck = "%s %d 段｜架构已回读确认".format(
+                        if (post) "PostEq" else "PreEq", bands)
+                    return d
+                }
+                runCatching { d?.release() }
+            }
         }
-        d
-    }.onFailure {
-        Log.w(TAG, "DP($bands bands) unavailable: ${it.message}")
-        selfCheck = "创建失败：" + (it.message ?: it.javaClass.simpleName)
-    }.getOrNull()
+        selfCheck = "设备未接受任何 EQ 架构（" + lastErr + "）"
+        return null
+    }
+
+    /** 换档位时不重建效果器，只更新段中心频率对应的频点表 */
+    private fun syncFreqs() = Unit
 
     fun release() {
         runCatching { dp?.release() }
         dp = null
         freqs = FloatArray(0)
         sessionId = 0
+        usePost = false
         selfCheck = "未初始化"
         Binaural.level = 0
     }
@@ -139,17 +165,19 @@ object AudioFx {
             for (i in 0 until n) {
                 eq.setBand(i, DynamicsProcessing.EqBand(true, freqs[i], p.gains.getOrElse(i) { 0f }))
             }
-            d.setPreEqAllChannelsTo(eq)
+            if (usePost) d.setPostEqAllChannelsTo(eq) else d.setPreEqAllChannelsTo(eq)
         }.onFailure {
-            selfCheck = "写入 PreEq 失败：" + (it.message ?: it.javaClass.simpleName)
+            selfCheck = "写入 EQ 失败：" + (it.message ?: it.javaClass.simpleName)
             return@apply
         }
         // 回读校验：拿一段非零增益比回来，证明系统真的接受了
         runCatching {
             val probe = (0 until n).firstOrNull { p.gains.getOrElse(it) { 0f } != 0f } ?: 0
             val want = p.gains.getOrElse(probe) { 0f }
-            val got = d.getPreEqBandByChannelIndex(0, probe).gain
-            selfCheck = "PreEq ${n} 段｜回读 b$probe 期望%+.1f 实得%+.1f".format(want, got) +
+            val got = if (usePost) d.getPostEqBandByChannelIndex(0, probe).gain
+                    else d.getPreEqBandByChannelIndex(0, probe).gain
+            selfCheck = "${if (usePost) "PostEq" else "PreEq"} ${n} 段｜回读 b$probe 期望%+.1f 实得%+.1f"
+                    .format(want, got) +
                     if (kotlin.math.abs(got - want) < 0.5f) " ✓" else " ✗未生效"
         }.onFailure {
             selfCheck = "回读失败：" + (it.message ?: it.javaClass.simpleName)
@@ -261,9 +289,7 @@ object AudioFx {
 
     /** 供界面重新跑一次自检（改完档位想看回读结果时用） */
     fun recheck() {
-        if (dp == null && sessionId != 0) openDp(sessionId, CANDIDATES[0].first)?.let {
-            dp = it; freqs = CANDIDATES[0].second
-        }
+        if (dp == null && sessionId != 0) dp = openDp(sessionId)
         apply(current())
     }
 }

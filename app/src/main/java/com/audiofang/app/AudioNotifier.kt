@@ -64,16 +64,40 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         callback: MediaNotification.Provider.Callback
     ): MediaNotification {
         this.session = session
-        return MediaNotification(NOTIFICATION_ID, build(session.player))
+        val built = build(session.player)
+        latest = built
+        return MediaNotification(NOTIFICATION_ID, built)
     }
 
-    /** 由服务 ticker 每秒调用：绕开「状态没变化就不重建通知」的行为。 */
-    @SuppressLint("MissingPermission")  // 清单已声明 POST_NOTIFICATIONS
-    fun push() {
+    @SuppressLint("StaticFieldLeak")
+    private var latest: Notification? = null
+
+    /**
+     * 由服务 ticker 每秒调用。
+     *
+     * 前台服务的通知在部分 ROM 上会忽略 NotificationManager.notify，只认
+     * Service.startForeground，所以这里把最近一次构建结果交给服务，
+     * 由服务侧用 startForeground 重投 —— 这才是官方支持的更新途径。
+     */
+    fun push(): Notification? = latest
+
+    /** 服务调用：用 startForeground 刷新前台通知，让进度条真的会走 */
+    @SuppressLint("MissingPermission")
+    fun pushVia(svc: android.app.Service) {
         val s = session ?: return
+        val n = runCatching { build(s.player) }.getOrNull() ?: return
+        latest = n
         runCatching {
-            NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, build(s.player))
-        }.onFailure { Log.w(TAG, "push failed: ${it.message}") }
+            if (Build.VERSION.SDK_INT >= 34) {
+                svc.startForeground(NOTIFICATION_ID, n,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                svc.startForeground(NOTIFICATION_ID, n)
+            }
+        }.onFailure { Log.w(TAG, "startForeground refresh failed: ${it.message}") }
+        runCatching {
+            NotificationManagerCompat.from(ctx).notify(NOTIFICATION_ID, n)
+        }.onFailure { Log.w(TAG, "notify refresh failed: ${it.message}") }
     }
 
     private fun build(p: Player): Notification {
@@ -90,11 +114,24 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur)
         else AudioLibrary.clockText(pos)
 
-        // 自绘区只留时间与 ±15 秒文字按钮：把 ProgressBar 画在 RemoteViews 里时，
-        // 部分 ROM 重投通知也不刷新它，看起来就是死的；进度改由平台字段交给系统渲染
+        // OriginOS 会把 customContentView 当作通知的全部画面：v1.6.2 只放时间与 ±15 秒，
+        // 结果标题、进度条、播放暂停按钮全都不见了，比 1.6.1 还差。
+        // 这里恢复完整自绘，同时保留平台字段作为其他 ROM 的兜底。
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
+            setTextViewText(R.id.notifTitle, title)
+            setTextViewText(R.id.notifState,
+                if (p.isPlaying) "播放中" else "已暂停")
             setTextViewText(R.id.notifTime, timeText)
+            setInt(R.id.notifProgress, "setMax", if (dur > 0) dur.toInt() else 1000)
+            setInt(R.id.notifProgress, "setProgress",
+                if (dur > 0) minOf(pos, dur).toInt() else 0)
+            setImageViewResource(R.id.notifPlay, if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            val artBmp = artwork(meta, title)
+            if (artBmp != null) setImageViewBitmap(R.id.notifArt, artBmp)
             setOnClickPendingIntent(R.id.notifRewind, pi(AudioPlayerService.ACTION_REWIND, 31))
+            setOnClickPendingIntent(R.id.notifPrev, pi(AudioPlayerService.ACTION_PREV, 32))
+            setOnClickPendingIntent(R.id.notifPlay, pi(AudioPlayerService.ACTION_TOGGLE, 33))
+            setOnClickPendingIntent(R.id.notifNext, pi(AudioPlayerService.ACTION_NEXT, 34))
             setOnClickPendingIntent(R.id.notifForward, pi(AudioPlayerService.ACTION_FASTFORWARD, 35))
         }
 
@@ -131,6 +168,63 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .build()
+    }
+
+    private val artCache = android.util.LruCache<String, android.graphics.Bitmap>(8)
+    private var placeholder: android.graphics.Bitmap? = null
+
+    /**
+     * 通知封面。
+     *
+     * 优先级：内联 artworkData > 本地封面文件（CoverStore）> 品牌色占位图。
+     * 内联字节最可靠：通知由 system_server 渲染，跨进程读应用私有目录的 file:// 没权限。
+     */
+    private fun artwork(meta: androidx.media3.common.MediaMetadata?, key: String): android.graphics.Bitmap? {
+        meta?.artworkData?.takeIf { it.isNotEmpty() }?.let {
+            android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.let { b -> return b }
+        }
+        artCache.get(key)?.let { return it }
+        // key 只有标题，平台前缀未知（PlayerPage 没往 extras 里塞平台），
+        // 所以按已知平台逐个试同一个标题，命中即用。
+        val bmp = runCatching {
+            listOf(AudioLibrary.BILI, AudioLibrary.DOUYIN, AudioLibrary.YOUTUBE,
+                   AudioLibrary.EXTRACT).asSequence().map {
+                CoverStore.fileFor(ctx, CoverStore.keyFor(it, key))
+            }.firstOrNull { it.exists() && it.length() > 0 }
+                ?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+        }.getOrNull()
+        if (bmp != null) {
+            artCache.put(key, bmp)
+            return bmp
+        }
+        return placeholderBitmap()
+    }
+
+    /** 没封面时画一张品牌色波形占位图，避免露出系统默认图标。 */
+    private fun placeholderBitmap(): android.graphics.Bitmap? {
+        placeholder?.let { return it }
+        return runCatching {
+            val sz = 192
+            val b = android.graphics.Bitmap.createBitmap(sz, sz, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            val pt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            pt.shader = android.graphics.LinearGradient(0f, 0f, sz.toFloat(), sz.toFloat(),
+                intArrayOf(0xFF2B53C9.toInt(), 0xFF0E8F86.toInt()), null,
+                android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, sz.toFloat(), sz.toFloat(), pt)
+            pt.shader = null
+            pt.color = 0xFFFFFFFF.toInt()
+            val ws = floatArrayOf(0.09f, 0.055f, 0.12f, 0.06f, 0.09f)
+            val hs = floatArrayOf(0.34f, 0.58f, 0.80f, 0.50f, 0.30f)
+            var x = sz * 0.16f
+            for (i in ws.indices) {
+                val h = sz * hs[i]
+                val w = sz * ws[i] * 0.5f
+                c.drawRoundRect(x, (sz - h) / 2, x + w, (sz + h) / 2, w / 2, w / 2, pt)
+                x += w * 2.4f
+            }
+            b
+        }.getOrNull()?.also { placeholder = it }
     }
 
     private fun pi(action: String, code: Int): PendingIntent {

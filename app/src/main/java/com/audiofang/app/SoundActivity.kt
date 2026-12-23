@@ -92,6 +92,8 @@ class SoundActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 服务创建时 AudioTrack 可能还不存在，导致 DP 没挂上；进页面补一次再渲染
+        AudioFx.recheck()
         render()
     }
 

@@ -58,7 +58,8 @@ class AudioPlayerService : MediaSessionService() {
             // 双保险刷新：Media3 侧重投 + 自己按同一 notificationId 直投。
             // 只依赖前者时实测进度线会停在某次快照上不动（1.6.0 用户反馈）。
             onUpdateNotification(s)
-            if (::notifier.isInitialized) notifier.push()
+            // 前台服务通知只认 startForeground，notify 在部分 ROM 被忽略
+            if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
             if (s.player.isPlaying) handler.postDelayed(this, 1000)
         }
     }
@@ -78,7 +79,7 @@ class AudioPlayerService : MediaSessionService() {
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             session?.let { onUpdateNotification(it) }
-            if (::notifier.isInitialized) notifier.push()
+            if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
         }
     }
 

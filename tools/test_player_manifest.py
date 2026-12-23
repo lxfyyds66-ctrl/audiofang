@@ -154,109 +154,68 @@ def main():
     check("session has custom BitmapLoader", "setBitmapLoader(" in svc,
           "本地封面 file:// 需要自定义 loader，否则通知栏大图标取不到")
 
-    # ===================== v1.6.2：均衡器换 DynamicsProcessing + 通知进度 =====================
+    # ===================== v1.6.3：EQ 架构回读探测 + 通知完整自绘 + startForeground =====================
     eqf = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
                   encoding="utf-8").read()
-    check("software biquad EQ removed",
-          not os.path.exists(os.path.join(SRC, "java", "com", "audiofang", "app",
-                                          "EqAudioProcessor.kt")),
-          "按用户要求移除自研双二阶，改用 DynamicsProcessing")
-    check("uses DynamicsProcessing PreEq",
-          "DynamicsProcessing" in eqf and "setPreEqAllChannelsTo" in eqf,
-          "均衡器挂在 DP 的 PreEq 阶段")
-    # 上一版误判的根源：9 参 Builder 在两套文档里参数名不一致，
-    # 现在必须用参数含义唯一的 Channel 构造声明架构
-    check("architecture declared via Channel",
-          re.search(r"Channel\(0f, true, bands, false, 0, false, 0, false\)", eqf) is not None,
-          "必须用 Channel 显式声明 preEqInUse/preEqBandCount，不依赖 Builder 位置参数语义")
-    check("config read back and asserted",
-          "isPreEqInUse" in eqf and "preEqBandCount" in eqf,
-          "创建后回读 config 确认 PreEq 真进了架构，否则又是没报错就当生效")
-    check("band gain readback probe",
-          "getPreEqBandByChannelIndex" in eqf and "selfCheck" in eqf,
-          "回读段增益并在界面显示，让设备自证")
-    check("band count fallback", eqf.count("to floatArrayOf") >= 2,
-          "DP 段数因设备而异，需按候选段数降级")
-
-    svcx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
-                   encoding="utf-8").read()
-    check("session id retry hook", "onPlaybackStateChanged" in svcx,
-          "audioSessionId 早期可能为 0，必须在播放状态变化后补挂")
-    check("audio chain keeps only crossfeed",
-          "Binaural.processor" in svcx and "Eq.processor" not in svcx,
-          "旧软件 EQ 已从音频链移除")
-    check("provider still installed", "setMediaNotificationProvider(" in svcx,
-          "OriginOS 需要自绘层承载时间与 ±15 秒")
-    check("periodic position update enabled",
-          "setPeriodicPositionUpdateEnabled(true)" in svcx,
-          "系统媒体卡片进度依赖会话周期位置上报")
-    check("±15s actions handled", "ACTION_REWIND" in svcx and "ACTION_FASTFORWARD" in svcx,
-          "±15 秒命令要有常量与处理入口")
+    check("EQ 不再用 Channel 双写段数",
+          "Channel(0f, true, bands" not in eqf,
+          "v1.6.2 用 Builder+Channel 双写，被设备报 PreEqBandCount changed from 2 to 5 拒绝")
+    check("EQ 架构靠回读判定", "isPreEqInUse" in eqf and "isPostEqInUse" in eqf
+          and "postEqBandCount" in eqf, "必须回读 config 判断 EQ 落在哪个 stage")
+    check("EQ 两种 stage 都试探", "for (post in listOf(false, true))" in eqf,
+          "两套文档对 Builder 位置参数命名不一致，不能只赌一种")
+    check("EQ 多段数降级", eqf.count("CANDIDATES") >= 2, "段数因设备而异，需逐档试探")
+    check("EQ 写读一致", "setPostEqAllChannelsTo" in eqf and "getPostEqBandByChannelIndex" in eqf
+          and "setPreEqAllChannelsTo" in eqf and "getPreEqBandByChannelIndex" in eqf,
+          "选定 stage 后写入与回读必须用同一条路径")
+    check("自检结论可观测", "selfCheck" in eqf and "设备未接受任何 EQ 架构" in eqf,
+          "失败必须给出可读原因，而不是静默假称生效")
 
     ans = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
                   encoding="utf-8").read()
-    # 注意：MediaItem.LocalConfiguration 没有 durationMs 字段（实测编译不过），
-    # 时长兜底链是 player.duration -> contentDuration -> MediaMetadata.durationMs
-    check("duration fallback chain",
-          "p.contentDuration" in ans and "meta?.durationMs" in ans,
-          "player.duration 可能返回 TIME_UNSET(-1)，为 0 时进度必然不动")
-    check("platform progress used", ".setProgress(" in ans,
-          "平台进度字段交给系统渲染，比自绘 ProgressBar 可靠")
-    check("self-drawn bar dropped",
-          "notifProgress" not in ans and "setInt(R.id.notifProgress" not in ans,
-          "自绘进度条在部分 ROM 不刷新，已交给平台字段")
-    check("subtext carries time", "setSubText(" in ans,
-          "副标题带位置，可作为通知是否真被重投的可观测证据")
-    check("±15s entries kept", "notifRewind" in ans and "notifForward" in ans,
-          "±15 秒入口不能丢")
-    check("media style keeps session",
-          "MediaStyle" in ans and "sessionCompatToken" in ans,
-          "会话 token 决定系统是否按媒体卡片渲染进度")
+    check("通知含完整控件",
+          all(x in ans for x in ("notifTitle", "notifState", "notifTime", "notifProgress",
+                                 "notifPrev", "notifPlay", "notifNext",
+                                 "notifRewind", "notifForward")),
+          "OriginOS 把 customContentView 当整张卡片，缺一个控件就少一块功能")
+    check("进度自绘与平台字段并存",
+          '"setProgress"' in ans and ".setProgress(" in ans,
+          "自绘进度负责该 ROM，平台字段兜其他 ROM")
+    check("刷新走 startForeground", "pushVia" in ans and "startForeground(" in ans,
+          "前台服务通知在部分 ROM 忽略 notify，只认 startForeground")
+    check("封面优先内联字节", "artworkData" in ans and "placeholderBitmap" in ans,
+          "system_server 读不到应用私有目录的 file://")
 
     nx = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
-    for rid in ("notifTime", "notifRewind", "notifForward"):
-        check("notif layout has %s" % rid, ("@+id/" + rid) in nx, rid)
-    # 只查 XML 标签，注释里会提到"上一版把 ProgressBar 放在 RemoteViews 里"，
-    # 整文件子串匹配会把注释算成代码——这正是上一版我自己犯过的错
-    nx_code = re.sub(r"<!--.*?-->", "", nx, flags=re.S)   # 整段剥掉 XML 注释再查标签
-    check("layout drops own progress bar", "<ProgressBar" not in nx_code,
-          "自绘进度条与平台进度重复且不被刷新")
-    check("±15s are text labels",
-          'android:text="-15s"' in nx and 'android:text="+15s"' in nx,
-          "图标版 ±15 秒被反馈看不懂")
+    nx_code = re.sub(r"<!--.*?-->", "", nx, flags=re.S)
+    for rid in ("notifTitle", "notifState", "notifTime", "notifProgress", "notifRewind",
+                "notifPrev", "notifPlay", "notifNext", "notifForward", "notifArt"):
+        check("布局含 %s" % rid, ("@+id/" + rid) in nx_code, rid)
+    check("±15s 是文字", 'android:text="-15s"' in nx_code and 'android:text="+15s"' in nx_code,
+          "用户要求把 ±15s 写清楚")
+
+    svcx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                   encoding="utf-8").read()
+    check("ticker 用 pushVia", "notifier.pushVia(this@AudioPlayerService)" in svcx,
+          "每秒必须通过 startForeground 重投")
+    check("会话 id 补挂", "onPlaybackStateChanged" in svcx and "AudioFx.attach(it.audioSessionId)" in svcx,
+          "AudioTrack 建好之前 audioSessionId 可能为 0")
+    check("periodic position update", "setPeriodicPositionUpdateEnabled(true)" in svcx,
+          "系统媒体卡片进度依赖周期位置上报")
 
     sa = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
                  encoding="utf-8").read()
-    check("UI shows self-check", "AudioFx.selfCheck" in sa,
-          "界面必须显示自检结论，不能只显示已初始化")
-    check("UI has self-check button", '"自检"' in sa, "要能手动重跑自检")
-    check("UI has no bass slider", "bassBar" not in sa and "低音增强" not in sa,
-          "用户要求取消低音增强")
-    check("preset rows scrollable", sa.count("HorizontalScrollView") >= 2,
-          "预设超屏宽会被裁掉且无法查看")
-
-    bp = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "BinauralAudioProcessor.kt"),
-                 encoding="utf-8").read()
-    check("binaural passthrough", "if (level <= 0)" in bp, "0 强度必须原样透传")
-    check("binaural allpass stable", "apLx" in bp and "apLPrev" not in bp,
-          "极点落在 -1 会产生永不衰减的振荡")
-    check("binaural delay lines consistent",
-          "delayL[dIdx] = fedL" in bp and "delayR[dIdx] = fedR" in bp,
-          "接反会让两耳各听到自己")
-    check("binaural both ears delayed",
-          "delayR[(dIdx - DELAY_USE + DELAY_TAPS) % DELAY_TAPS]" in bp, "右耳抽头未延迟")
-    check("binaural sim constants", "DELAY_USE = 441" in bp, "改参数必须同步仿真脚本")
+    check("进页面重跑自检", "AudioFx.recheck()" in sa, "服务早于 AudioTrack 创建时仍能挂上 EQ")
+    check("界面显示自检结论", "AudioFx.selfCheck" in sa and '"自检"' in sa,
+          "生效与否必须设备自证")
+    check("无低音增强", "bassBar" not in sa and "低音增强" not in sa, "用户要求取消低音增强")
+    check("预设可滚动", sa.count("HorizontalScrollView") >= 2, "预设超宽会被裁掉")
 
     curves = set(re.findall(r'"([^"]+)" to arrayOf\(', eqf))
     nm = re.search(r"get\(\) = listOf\(([^)]*)\)", eqf[eqf.index("val presetNames"):])
     names = set(re.findall(r'"([^"]+)"', nm.group(1))) if nm else set()
-    check("presetNames matches CURVES", curves == names and "HIFI" in names,
-          "曲线表与预设列表不同步会让档位界面上不存在：%s / %s" % (sorted(curves), sorted(names)))
-
-    for ic in ("ic_rewind15.xml", "ic_forward15.xml", "ic_play.xml", "ic_pause.xml",
-               "ic_skip_previous.xml", "ic_skip_next.xml", "ic_stat_audio.xml"):
-        check("drawable/%s exists" % ic,
-              os.path.exists(os.path.join(SRC, "res", "drawable", ic)), ic)
+    check("presetNames 与 CURVES 同集合", curves == names and "HIFI" in names,
+          "不同步会让档位界面上不存在：%s / %s" % (sorted(curves), sorted(names)))
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

@@ -1,58 +1,155 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  播放通知的自绘区（v1.6.2 起只保留时间与 ±15 秒文字按钮）。
+  播放通知内容视图。
 
-  进度条不再自己画：上一版把 ProgressBar 放在 RemoteViews 里，实测部分 ROM 重投通知
-  也不会刷新它，看起来就是"进度条不动"。现在进度交给 NotificationCompat.setProgress
-  与 MediaStyle 的会话位置上报，由系统渲染。
+  为什么必须在这里画全套：v1.6.2 实测 OriginOS 直接把 customContentView 当作通知的
+  全部内容来渲染，标准模板的标题、副标题、动作按钮一概不显示。
+  上一版我只留了时间与 ±15 秒，结果通知里连播放/暂停按钮都没了，比 1.6.1 更糟。
 
-  RemoteViews 只能用系统白名单控件与 android.* 属性，任何自定义 View 都会让整张通知
-  渲染失败，所以这里刻意保守。
+  进度条这里保留自绘（系统 setProgress 在该 ROM 上不可见），
+  刷新方式改走 Service.startForeground —— 这是官方支持的更新前台服务通知内容的途径，
+  而 NotificationManager.notify 对前台服务通知在部分 ROM 上会被忽略。
+
+  RemoteViews 只允许系统白名单控件与 android.* 属性，任何自定义 View 都会让整张通知渲染失败。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:baselineAligned="false"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingLeft="4dp"
-    android:paddingTop="2dp"
-    android:paddingRight="4dp"
-    android:paddingBottom="2dp">
+    android:orientation="vertical"
+    android:paddingLeft="8dp"
+    android:paddingTop="4dp"
+    android:paddingRight="8dp"
+    android:paddingBottom="6dp">
 
-    <TextView
-        android:id="@+id/notifRewind"
-        android:layout_width="0dp"
-        android:layout_height="34dp"
-        android:layout_weight="1"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:text="-15s"
-        android:textColor="#FF1F6FE0"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/notifTime"
-        android:layout_width="0dp"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="2"
-        android:gravity="center"
-        android:text="0:00 / 0:00"
-        android:textColor="#FF6B7280"
-        android:textSize="12sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <TextView
-        android:id="@+id/notifForward"
-        android:layout_width="0dp"
-        android:layout_height="34dp"
-        android:layout_weight="1"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:text="+15s"
-        android:textColor="#FF1F6FE0"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/notifArt"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="封面"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_tab_play" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/notifTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="音频坊"
+                android:textColor="#FF20242B"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/notifState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="未在播放"
+                android:textColor="#FF6B7280"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/notifTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="0:00 / 0:00"
+            android:textColor="#FF6B7280"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/notifProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:max="1000"
+        android:progress="0" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/notifRewind"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="-15s"
+            android:textColor="#FF1F6FE0"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/notifPrev"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:contentDescription="上一曲"
+            android:focusable="true"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_previous" />
+
+        <ImageView
+            android:id="@+id/notifPlay"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:contentDescription="播放或暂停"
+            android:focusable="true"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play" />
+
+        <ImageView
+            android:id="@+id/notifNext"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:contentDescription="下一曲"
+            android:focusable="true"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_next" />
+
+        <TextView
+            android:id="@+id/notifForward"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="+15s"
+            android:textColor="#FF1F6FE0"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>
