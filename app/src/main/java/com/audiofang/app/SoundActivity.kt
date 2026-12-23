@@ -27,7 +27,6 @@ class SoundActivity : AppCompatActivity() {
     private lateinit var bandsBox: LinearLayout
     private lateinit var presetsBox: LinearLayout
     private lateinit var customBox: LinearLayout
-    private lateinit var surroundBar: SeekBar
     private var bandBars = ArrayList<SeekBar>()
     private var bandValueLabels = ArrayList<TextView>()
 
@@ -62,11 +61,9 @@ class SoundActivity : AppCompatActivity() {
         bandsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(bandsBox)
 
-        col.addView(text("空间感（双耳渲染，无混响拖尾）", 14f, true, top = 12, bottom = 2))
-        surroundBar = makeSeek(1000) { applyEdits() }
-        col.addView(surroundBar)
-        col.addView(text("拉高即增强头外声像，0 为完全旁通（信号按字节原样输出）。", 12f, false, top = 2))
 
+        // v1.6.6 按要求移除空间感可调项：不再提供该滑杆，强度恒为 0
+        // （crossfeed 逐样本旁路），其余 EQ 项保持不变
         val acts = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -115,7 +112,6 @@ class SoundActivity : AppCompatActivity() {
         renderPresets()
         renderCustom()
         val cur = AudioFx.current()
-        surroundBar.progress = cur.surround
     }
 
     private fun ensureBands() {
@@ -187,14 +183,13 @@ class SoundActivity : AppCompatActivity() {
 
     private fun zeroBands() {
         bandBars.forEach { it.progress = pctOf(0f, AudioFx.levelRangeDb().first, AudioFx.levelRangeDb().second) }
-        surroundBar.progress = 0
         applyEdits()
     }
 
     private fun collect(): AudioFx.Profile {
         val (lo, hi) = AudioFx.levelRangeDb()
         val gains = FloatArray(bandBars.size) { i -> gainOf(bandBars[i].progress, lo, hi) }
-        return AudioFx.build(Prefs.soundActive, gains, 0, surroundBar.progress)
+        return AudioFx.build(Prefs.soundActive, gains, 0, 0)
     }
 
     private fun pctOf(db: Float, lo: Float, hi: Float): Int =

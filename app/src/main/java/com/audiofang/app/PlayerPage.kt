@@ -76,7 +76,13 @@ class PlayerPage(
         list.adapter = adapter
         buildChips()
         btnPlayPause.setOnClickListener { toggle() }
-        btnPrev.setOnClickListener { withController { it.seekToPrevious() } }
+        // 不用 seekToPrevious()：它在当前位置靠后时先回到本条开头，用户听来就是"没切歌"
+        btnPrev.setOnClickListener {
+            withController { c ->
+                val i = c.currentMediaItemIndex
+                runCatching { if (i > 0) c.seekTo(i - 1, 0L) else c.seekTo(0L) }
+            }
+        }
         btnNext.setOnClickListener { withController { it.seekToNext() } }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {

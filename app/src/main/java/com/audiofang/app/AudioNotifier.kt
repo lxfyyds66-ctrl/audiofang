@@ -10,9 +10,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
+import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -20,6 +19,7 @@ import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
@@ -31,27 +31,35 @@ import androidx.media.app.NotificationCompat as MediaNotificationCompat
 /**
  * 播放通知。
  *
- * v1.6.5 按用户截图的三个实测问题重做：
+ * v1.6.6 按用户真机反馈修四点：
  *
- * 1) 左侧图标还是系统默认 —— 因为 v1.6.3/1.6.4 的 build() **从来没调用 setLargeIcon**，
- *    只往自绘 ImageView 塞图，系统卡片那一格自然回落成默认。
- *    现在始终设 largeIcon，兜底顺序：视频封面 → 本应用图标（与桌面同步）→ 品牌色波形图。
+ * 1) 状态栏/卡片行首图标是安卓机器人。原因是 setSmallIcon(资源 id) 里的 vector 带
+ *    android:tint，由 system_server 解析时失败，系统直接回落默认图标。
+ *    现在传 IconCompat.createWithBitmap() 的**自绘单色剪影位图**，不再依赖对方解析矢量资源。
+ *    （状态栏会把小图标当 alpha 蒙版，所以剪影只画白色实心形状，不用渐变与颜色。）
  *
- * 2) 时间恒为 0:00 —— 部分实现里 player.currentPosition 长时间回报同一个值，
- *    直接用它就会钉在起点。现在用锚点法：回报值有变化就以它为准并重置锚点，
- *    回报卡住时用墙钟推进。另外把 when 设成"此刻减去已播位置"并开启系统计时器，
- *    SystemUI 可自行推进显示，不完全依赖应用重投。
+ * 2) 卡片里应用名下面那一格要是原视频缩略图，拿不到时退回应用图标
+ *    ——不再用自绘波形占位图，避免出现"第三个陌生的图标"。
  *
- * 3) 刷新序号在相隔 7 分钟的两张截图里都停在 #5 —— 两个原因：
- *    postDelayed 被写在 try 分支里，onUpdateNotification 一抛异常就再也不排期；
- *    且循环里每秒重复调 startForeground，而前台通知的归属本就由 MediaSessionService 掌握。
- *    现在排期移到判定之外，循环只做 notify。
+ * 3) 卡片上的"刷新 #N"按用户要求去掉（内部计数保留，仅不再渲染到界面）。
+ *
+ * 4) 进度条可点按定位：RemoteViews 不会把触摸拖动事件送进应用进程，
+ *    这是平台限制，任何应用都做不到在通知里拖滑条。所以做成 12 个等宽透明点击区，
+ *    点哪跳到哪；真正的拖拽仍用 App 内播放页。
+ *
+ * 另外修「上一曲」：Player.seekToPrevious() 在当前位置超过阈值时的语义是
+ * "先回到本条开头"，用户要的是立刻切上一首，因此改为显式按索引跳转。
  */
 class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
 
     companion object {
         const val CHANNEL_ID = "audiofang_playback"
         const val NOTIFICATION_ID = 0x5AF01
+
+        /** 进度条点击分区数 */
+        const val ZONES = 12
+        const val EXTRA_PERCENT = "percent"
+
         private const val TAG = "AudioNotifier"
     }
 
@@ -59,13 +67,12 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     private var latest: Notification? = null
     private val artCache = LruCache<String, Bitmap>(8)
     private var iconCache: Bitmap? = null
-    private var placeholder: Bitmap? = null
+    private var silhouetteCache: Bitmap? = null
 
-    /** 通知构建次数，显示在卡片上，让"有没有在刷新"成为可见事实 */
+    /** 构建次数，仅内部用于诊断，不再渲染到通知上 */
     var seq = 0
         private set
 
-    // 进度锚点：播放器不回报位置变化时按墙钟推算，避免进度钉在 0
     private var anchorWall = 0L
     private var anchorPos = 0L
     private var lastRaw = -1L
@@ -99,12 +106,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         return MediaNotification(NOTIFICATION_ID, built)
     }
 
-    /**
-     * 服务 ticker 每秒调用：只做 notify。
-     *
-     * startForeground 由 MediaSessionService 自己在建立前台服务时调用过一次，
-     * 循环里每秒重复调用在真机上会让刷新停在第 5 次左右（v1.6.4 截图证据）。
-     */
+    /** 服务 ticker 每秒调用：只做 notify，startForeground 由 MediaSessionService 自己维护 */
     @SuppressLint("MissingPermission")  // 清单已声明 POST_NOTIFICATIONS
     fun push() {
         val s = session ?: return
@@ -115,8 +117,8 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     }
 
     /**
-     * 播放位置。player.currentPosition 在某些链路上会长时间回报同一个值（含 0），
-     * 直接用它通知就永远显示 0:00。回报有变化时以它为准，卡住时用墙钟推进。
+     * 播放位置。player.currentPosition 在某些链路上会长时间回报同一值（含 0），
+     * 直接用它通知就永远显示 0:00。回报有变化时以它为准，卡住时按墙钟推进。
      */
     fun position(p: Player): Long {
         val now = System.currentTimeMillis()
@@ -146,24 +148,29 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             AudioLibrary.clockText(posCapped) + " / " + AudioLibrary.clockText(dur)
         else AudioLibrary.clockText(posCapped)
 
-        val art = artwork(meta, title) ?: appIconBitmap() ?: placeholderBitmap()
+        val cover = artwork(meta, title)
+        val appIcon = appIconBitmap()
+        val big = cover ?: appIcon          // 应用名下面那一格：封面优先，否则用应用图标
 
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
             setTextViewText(R.id.notifTitle, title)
-            setTextViewText(R.id.notifState,
-                (if (p.isPlaying) "播放中" else "已暂停") + " · 刷新 #" + seq)
+            // 用户要求隐藏"刷新 #N"，只留播放状态
+            setTextViewText(R.id.notifState, if (p.isPlaying) "播放中" else "已暂停")
             setTextViewText(R.id.notifTime, timeText)
             setInt(R.id.notifProgress, "setMax", 1000)
             setInt(R.id.notifProgress, "setProgress",
                 if (dur > 0) ((posCapped * 1000) / dur).toInt().coerceIn(0, 1000) else 0)
             setImageViewResource(R.id.notifPlay,
                 if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            if (art != null) setImageViewBitmap(R.id.notifArt, art)
+            if (big != null) setImageViewBitmap(R.id.notifArt, big)
             setOnClickPendingIntent(R.id.notifRewind, pi(AudioPlayerService.ACTION_REWIND, 31))
             setOnClickPendingIntent(R.id.notifPrev, pi(AudioPlayerService.ACTION_PREV, 32))
             setOnClickPendingIntent(R.id.notifPlay, pi(AudioPlayerService.ACTION_TOGGLE, 33))
             setOnClickPendingIntent(R.id.notifNext, pi(AudioPlayerService.ACTION_NEXT, 34))
             setOnClickPendingIntent(R.id.notifForward, pi(AudioPlayerService.ACTION_FASTFORWARD, 35))
+            for (z in 0 until ZONES) {
+                setOnClickPendingIntent(zoneId(z), zonePi(z))
+            }
         }
 
         val style = MediaNotificationCompat.MediaStyle().setShowActionsInCompactView(1, 2, 3)
@@ -171,13 +178,11 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .onFailure { Log.w(TAG, "session token unavailable: ${it.message}") }
 
         val b = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentTitle(title)
             .setContentText(timeText)
-            .setSubText(if (p.isPlaying) "播放中 · " + timeText else "已暂停 · " + timeText)
+            .setSubText(if (p.isPlaying) "播放中" else "已暂停")
             .setStyle(style)
             .setProgress(if (dur > 0) dur.toInt() else 0, posCapped.toInt(), false)
-            // 时基：when = 此刻减去已播位置，再开系统计时器，显示就能自行往前走
             .setShowWhen(true)
             .setWhen(System.currentTimeMillis() - posCapped)
             .setUsesChronometer(true)
@@ -196,12 +201,41 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-        // 不设 largeIcon 时，系统卡片左侧只能回落成默认图标
-        if (art != null) b.setLargeIcon(art)
+
+        // 小图标优先传位图剪影：资源 id 的 vector 由 system_server 解析时可能失败，
+        // 失败后整格回落成系统默认机器人（v1.6.5 实测）
+        val sil = silhouetteBitmap()
+        var smallSet = false
+        if (sil != null) {
+            runCatching { b.setSmallIcon(IconCompat.createWithBitmap(sil)) }
+                .onSuccess { smallSet = true }
+                .onFailure { Log.w(TAG, "small icon bitmap failed: ${it.message}") }
+        }
+        if (!smallSet) {
+            // 兜底资源已去掉 android:tint；没有小图标通知可能不显示
+            runCatching { b.setSmallIcon(R.drawable.ic_stat_audio) }
+                .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
+        }
+        if (big != null) b.setLargeIcon(big)
         return b.build()
     }
 
-    /** 拿不到封面时，用与桌面一致的应用图标 */
+    private fun zoneId(z: Int): Int = when (z) {
+        0 -> R.id.notifZ0; 1 -> R.id.notifZ1; 2 -> R.id.notifZ2; 3 -> R.id.notifZ3
+        4 -> R.id.notifZ4; 5 -> R.id.notifZ5; 6 -> R.id.notifZ6; 7 -> R.id.notifZ7
+        8 -> R.id.notifZ8; 9 -> R.id.notifZ9; 10 -> R.id.notifZ10; else -> R.id.notifZ11
+    }
+
+    /** 点第 z 区跳到该段中点，对应整曲的百分比位置 */
+    private fun zonePi(z: Int): PendingIntent {
+        val i = Intent(AudioPlayerService.ACTION_SEEK).setPackage(ctx.packageName)
+        i.putExtra(EXTRA_PERCENT, ((z * 100 / ZONES) + (50 / ZONES)))
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        return PendingIntent.getBroadcast(ctx, 60 + z, i, flags)
+    }
+
+    /** 从桌面图标渲染出与品牌一致的位图（用于 largeIcon 兜底） */
     private fun appIconBitmap(): Bitmap? {
         iconCache?.let { return it }
         return runCatching {
@@ -213,6 +247,34 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             d.draw(c)
             bmp
         }.getOrNull()?.also { iconCache = it }
+    }
+
+    /**
+     * 状态栏小图标剪影：圆角方框 + 三根声波条，纯白不透明。
+     * 系统按 alpha 蒙版着色，因此不能带渐变或半透明底色。
+     */
+    private fun silhouetteBitmap(): Bitmap? {
+        silhouetteCache?.let { return it }
+        return runCatching {
+            val sz = 96
+            val b = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 6f
+            c.drawRoundRect(RectF(6f, 6f, sz - 6f, sz - 6f), 18f, 18f, p)
+            p.style = Paint.Style.FILL
+            val bars = floatArrayOf(0.30f, 0.52f, 0.74f)
+            val hs = floatArrayOf(0.26f, 0.46f, 0.30f)
+            val w = sz * 0.10f
+            var x = sz * 0.22f
+            for (i in bars.indices) {
+                val hh = sz * hs[i]
+                c.drawRoundRect(RectF(x, (sz - hh) / 2, x + w, (sz + hh) / 2), w / 2, w / 2, p)
+                x += w * 1.9f
+            }
+            b
+        }.getOrNull()?.also { silhouetteCache = it }
     }
 
     private fun artwork(meta: MediaMetadata?, key: String): Bitmap? {
@@ -232,31 +294,6 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             return bmp
         }
         return null
-    }
-
-    private fun placeholderBitmap(): Bitmap? {
-        placeholder?.let { return it }
-        return runCatching {
-            val sz = 192
-            val b = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
-            val c = Canvas(b)
-            val pt = Paint(Paint.ANTI_ALIAS_FLAG)
-            pt.shader = LinearGradient(0f, 0f, sz.toFloat(), sz.toFloat(),
-                intArrayOf(0xFF2B53C9.toInt(), 0xFF0E8F86.toInt()), null, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, sz.toFloat(), sz.toFloat(), pt)
-            pt.shader = null
-            pt.color = 0xFFFFFFFF.toInt()
-            val ws = floatArrayOf(0.09f, 0.055f, 0.12f, 0.06f, 0.09f)
-            val hs = floatArrayOf(0.34f, 0.58f, 0.80f, 0.50f, 0.30f)
-            var x = sz * 0.16f
-            for (i in ws.indices) {
-                val h = sz * hs[i]
-                val w = sz * ws[i] * 0.5f
-                c.drawRoundRect(x, (sz - h) / 2, x + w, (sz + h) / 2, w / 2, w / 2, pt)
-                x += w * 2.4f
-            }
-            b
-        }.getOrNull()?.also { placeholder = it }
     }
 
     private fun pi(action: String, code: Int): PendingIntent {

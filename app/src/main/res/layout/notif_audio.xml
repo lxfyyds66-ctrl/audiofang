@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  播放通知内容视图。
+  播放通知的自绘内容视图（v1.6.6）。
 
-  为什么必须在这里画全套：v1.6.2 实测 OriginOS 直接把 customContentView 当作通知的
-  全部内容来渲染，标准模板的标题、副标题、动作按钮一概不显示。
-  上一版我只留了时间与 ±15 秒，结果通知里连播放/暂停按钮都没了，比 1.6.1 更糟。
+  实测结论：OriginOS 把 customContentView 当作整张卡片的画面，
+  所以标题、封面、进度、五个按钮都必须在这里画全。
 
-  进度条这里保留自绘（系统 setProgress 在该 ROM 上不可见），
-  刷新方式改走 Service.startForeground —— 这是官方支持的更新前台服务通知内容的途径，
-  而 NotificationManager.notify 对前台服务通知在部分 ROM 上会被忽略。
+  进度区用 FrameLayout 叠两层：底层是可见的 ProgressBar，
+  上层是 12 个等宽透明点击区。RemoteViews 不会把触摸移动事件送进应用进程
+  （平台限制，任何应用都做不到在通知里拖滑条），
+  所以"拖"只能退化为"点哪跳到哪"，真拖拽仍在 App 内播放页。
 
-  RemoteViews 只允许系统白名单控件与 android.* 属性，任何自定义 View 都会让整张通知渲染失败。
+  只使用 RemoteViews 白名单控件与 android.* 属性；自定义 View 会导致整张通知渲染失败。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:baselineAligned="false"
     android:orientation="vertical"
-    android:paddingLeft="8dp"
+    android:paddingLeft="6dp"
     android:paddingTop="4dp"
-    android:paddingRight="8dp"
-    android:paddingBottom="6dp">
+    android:paddingRight="6dp"
+    android:paddingBottom="4dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -59,7 +59,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
-                android:text="未在播放"
+                android:text="播放中"
                 android:textColor="#FF6B7280"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -74,26 +74,136 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/notifProgress"
-        style="?android:attr/progressBarStyleHorizontal"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:max="1000"
-        android:progress="0" />
+        android:layout_height="26dp"
+        android:layout_marginTop="2dp">
+
+        <ProgressBar
+            android:id="@+id/notifProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:max="1000"
+            android:progress="0" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/notifZ0"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ4"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ5"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ6"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ7"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ8"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ9"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ10"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/notifZ11"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="1dp"
+        android:baselineAligned="false"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/notifRewind"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
@@ -142,7 +252,7 @@
         <TextView
             android:id="@+id/notifForward"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"

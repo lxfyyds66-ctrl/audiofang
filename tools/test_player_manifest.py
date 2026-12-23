@@ -196,10 +196,11 @@ def main():
           "setWhen(System.currentTimeMillis() - posCapped)" in ans and "setUsesChronometer" in ans,
           "when 设成开始时刻并开计时器，显示才能自行往前走")
     check("cover falls back to app icon",
-          "artwork(meta, title) ?: appIconBitmap() ?: placeholderBitmap()" in ans,
-          "用户要求通知图标与应用同步")
-    check("封面优先内联字节", "artworkData" in ans and "placeholderBitmap" in ans,
-          "system_server 读不到应用私有目录的 file://")
+          "val cover = artwork(meta, title)" in ans and "val big = cover ?: appIcon" in ans,
+          "用户要求：拿不到视频缩略图时退回应用图标，而不是陌生的自绘占位图")
+    check("封面优先内联字节",
+          "setArtworkData(" in pp and "meta?.artworkData" in ans,
+          "system_server 读不到应用私有目录的 file://，封面必须内联进 metadata")
 
     nx = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
     nx_code = re.sub(r"<!--.*?-->", "", nx, flags=re.S)
@@ -288,6 +289,64 @@ def main():
     check("延迟线足够长", re.search(r"DELAY_TAPS = (1024|[6-9][0-9]{2}|[0-9]{4,})", bp5) is not None,
           "延迟线太短会让两路延迟互相回读")
     check("仍无混响反馈", "feedback" not in bp5.lower(), "空间感不得引入拖尾")
+
+    # ---- v1.6.6：点按定位、强制上一曲、小图标位图化、移除空间感可调项 ----
+    an6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    check("不再渲染刷新计数",
+          '" · 刷新 #" + seq' not in an6 and 'if (p.isPlaying) "播放中" else "已暂停"' in an6,
+          "用户要求隐藏卡片上的刷新字样")
+    check("进度分区存在", all(("notifZ%d" % i) in an6 for i in range(12)),
+          "RemoteViews 拿不到拖动事件，用 12 个等宽点击区实现点哪跳哪")
+    check("分区带百分比参数", "EXTRA_PERCENT" in an6 and "zonePi" in an6,
+          "点击区要把位置传给服务")
+    check("小图标改用位图剪影",
+          "IconCompat.createWithBitmap" in an6 and "silhouetteBitmap" in an6,
+          "vector 由 system_server 解析失败会回落成默认机器人图标")
+    check("small icon 兜底不靠判空 build",
+          "smallSet" in an6 and "b.build().smallIcon == null" not in an6,
+          "对 Notification.smallIcon 做 null 判定不可靠")
+
+    nx6 = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    nx6_code = re.sub(r"<!--.*?-->", "", nx6, flags=re.S)
+    check("布局含 12 个点击区", all(("@+id/notifZ%d" % i) in nx6_code for i in range(12)),
+          "分区缺失就退化成只能看不能定位")
+    check("进度条与分区同层", "<ProgressBar" in nx6_code and "<FrameLayout" in nx6_code,
+          "分区要叠在进度条上方才点得到")
+
+    sv6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("上一曲强制切歌",
+          "prevTrack" in sv6 and "ACTION_PREV -> prevTrack(p)" in sv6,
+          "Player.seekToPrevious 在位置靠后时只回到本条开头，不是切上一首")
+    check("系统卡片上一曲走自定义命令",
+          ".setSessionCommand(SessionCommand(ACTION_PREV" in sv6,
+          "仍用 COMMAND_SEEK_TO_PREVIOUS 的话，系统按钮还是老语义")
+    check("分区点按有处理入口", "ACTION_SEEK" in sv6 and "seekToPercent" in sv6,
+          "服务要接收百分比并 seek")
+
+    pp6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                  encoding="utf-8").read()
+    # 注意：PlayerPage 的注释里就写着 seekToPrevious() 来说明为什么不用它，
+    # 所以只能剥掉注释再查是否仍有真实调用
+    pp6_code = "\n".join(l for l in pp6.splitlines()
+                          if not l.strip().startswith("//") and not l.strip().startswith("*"))
+    check("播放页上一曲同样修正",
+          "currentMediaItemIndex" in pp6_code and "seekToPrevious" not in pp6_code,
+          "应用内上一曲也要立即切歌")
+
+    sa6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                  encoding="utf-8").read()
+    check("空间感可调项已移除", "surroundBar" not in sa6 and "空间感（双耳渲染" not in sa6,
+          "用户要求去掉该可调选项")
+    fx6 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                  encoding="utf-8").read()
+    check("空间感恒为旁路",
+          "Binaural.level = 0" in fx6 and "p.surround" not in fx6.replace(
+              "val surround: Int", ""),
+          "可调项移除后强度固定为 0，处理器按字节透传")
+    check("EQ 未被牵连", "setPreEqAllChannelsTo" in fx6 and "getPreEqBandByChannelIndex" in fx6,
+          "只去掉空间感，EQ 保持原样")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

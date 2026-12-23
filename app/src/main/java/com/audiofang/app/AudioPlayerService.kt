@@ -102,13 +102,39 @@ class AudioPlayerService : MediaSessionService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val p = session?.player ?: return
             when (intent?.action) {
-                ACTION_PREV -> p.seekToPrevious()
+                ACTION_PREV -> prevTrack(p)
                 ACTION_NEXT -> p.seekToNext()
+                ACTION_SEEK -> seekToPercent(p, intent.getIntExtra(AudioNotifier.EXTRA_PERCENT, -1))
                 ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
                 ACTION_REWIND -> seekBy(p, -15_000L)
                 ACTION_FASTFORWARD -> seekBy(p, 15_000L)
             }
         }
+    }
+
+    /**
+     * 上一曲。
+     *
+     * 不能用 Player.seekToPrevious()：ExoPlayer 的语义是"当前位置超过回跳阈值时
+     * 先回到本条开头"，所以用户听到的是重播当前音频而不是切上一首。
+     * 这里按索引显式跳转；已在第一首时才回到本条开头。
+     */
+    private fun prevTrack(p: Player) {
+        val idx = p.currentMediaItemIndex
+        runCatching { if (idx > 0) p.seekTo(idx - 1, 0L) else p.seekTo(0L) }
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    /** 通知进度条分区点按：percent 是 0..99 的整数段号映射，RemoteViews 派发不了拖动 */
+    private fun seekToPercent(p: Player, percent: Int) {
+        if (percent < 0) return
+        val dur = p.duration
+        if (dur <= 0) return
+        val target = (dur * percent) / 100
+        runCatching { p.seekTo(target.coerceIn(0L, dur - 1)) }
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
     }
 
     private fun seekBy(p: Player, deltaMs: Long) {
@@ -129,9 +155,11 @@ class AudioPlayerService : MediaSessionService() {
             .setIconResId(R.drawable.ic_rewind15)
             .setSessionCommand(SessionCommand(ACTION_REWIND, Bundle()))
             .build(),
+        // 刻意不用 COMMAND_SEEK_TO_PREVIOUS：那个命令在当前位置靠后时会先回到本条开头
         CommandButton.Builder()
-            .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
             .setDisplayName("上一曲")
+            .setIconResId(R.drawable.ic_skip_previous)
+            .setSessionCommand(SessionCommand(ACTION_PREV, Bundle()))
             .build(),
         CommandButton.Builder()
             .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
@@ -155,14 +183,15 @@ class AudioPlayerService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle
         ): ListenableFuture<SessionResult> {
-            val delta = when (customCommand.customAction) {
-                ACTION_REWIND -> -15_000L
-                ACTION_FASTFORWARD -> 15_000L
+            val pl = session.player
+            when (customCommand.customAction) {
+                ACTION_REWIND -> seekBy(pl, -15_000L)
+                ACTION_FASTFORWARD -> seekBy(pl, 15_000L)
+                ACTION_PREV -> prevTrack(pl)
                 else -> return Futures.immediateFuture(
                     SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
                 )
             }
-            seekBy(session.player, delta)
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }
@@ -221,6 +250,7 @@ class AudioPlayerService : MediaSessionService() {
             addAction(ACTION_NEXT)
             addAction(ACTION_REWIND)
             addAction(ACTION_FASTFORWARD)
+            addAction(ACTION_SEEK)
         }
         ContextCompat.registerReceiver(this, commands, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         // 循环不依赖播放事件启动，避免"通知停在首次快照"
@@ -255,5 +285,6 @@ class AudioPlayerService : MediaSessionService() {
         const val ACTION_NEXT = "com.audiofang.app.action.NEXT"
         const val ACTION_REWIND = "com.audiofang.app.action.REWIND15"
         const val ACTION_FASTFORWARD = "com.audiofang.app.action.FFWD15"
+        const val ACTION_SEEK = "com.audiofang.app.action.SEEK_PERCENT"
     }
 }
