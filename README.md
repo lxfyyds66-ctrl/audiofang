@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.4**（versionCode 47）
+当前版本：**v1.6.5**（versionCode 48）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.4 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.4/audiofang-v1.6.4-arm64.apk>
 - **v1.6.3 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.3/audiofang-v1.6.3-arm64.apk>
 - **v1.6.2 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.2/audiofang-v1.6.2-arm64.apk>
 - **v1.6.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.1/audiofang-v1.6.1-arm64.apk>
@@ -27,28 +28,35 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.4（当前版本，待 CI 发布）
+### v1.6.5（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.4-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,741,315 字节） |
+| 文件名 | `audiofang-v1.6.5-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,744,007 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.4 修 v1.6.3 遗留的两件事：
-> ① **EQ 仍然建不起来**——真机报错从 `PreEqBandCount changed from 2 to 5` 变成
-> `PostEqBandCount changed from 0 to 5`，这两条合起来把 `Config.Builder` 九个位置参数的
-> 真实语义反推了出来（descriptor `IIZIZIZIZ`：第 2 位 channelCount，第 3/4 位
-> preEqInUse/preEqBandCount，第 5/6 位 mbc，第 7/8 位 postEq，第 9 位 limiter）。
-> 段数**必须在构造时就声明对**，事后用 Channel 或 setter 覆盖会被设备拒绝——
-> 现在就是按这个语义构造，并且构造后、启用后各回读一次校验。
-> ② **通知进度不动**——v1.6.3 我归因为"只认 startForeground"，这个判断错了：
-> 真机截图里进度条画得出来但填充为 0、时间停在 0:00，说明刷新循环压根没持续跑
-> （我把它挂在播放事件上，用 `isPlaying` 续期）。现改为服务存活期间无条件自续的循环，
-> 播放中每 1s、空闲每 3s 推一次，并在通知里显示刷新序号，让"有没有重投"直接可见。
+> v1.6.5 按真机截图逐条修通知与音效：
+> ① **进度条不动**是三个原因叠加——排期写在 try 分支里（一次异常就永久断链：
+> 两张相隔 7 分钟、播放不同曲目的截图里自增序号都停在 **#5**）、循环里每秒重复
+> `startForeground`、以及 `currentPosition` 长时间回报同一值；
+> ② **通知图标仍是默认的**——`build()` 从未调用 `setLargeIcon`；
+> ③ **抖音读到的是作者头像**——`author.avatar_thumb` 也含 thumb 被旧的字段名匹配命中；
+> ④ **双耳渲染听不出效果**——纯 crossfeed 对已录立体声本就极其微妙，前面补 M/S 中边展宽。
+> 仿真验收：互相关 0.928→0.728、side/mid 能量比 0.0440→0.1865、输出/输入 RMS 0.745（未变响）、
+> 1000 样本后残余能量比 0.000000（无拖尾）、ITD 442 样本、真单声道左右最大差 0。
+> 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+
+### v1.6.4
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.4-arm64.apk` |
+| 大小 | 89,741,315 字节（约 85.6 MiB） |
+| SHA-256 | `38b0948f30629b1a4727a1858bbd300d767399c4d5ce37a1bde794bef8940458` |
 
 ### v1.6.3
 
@@ -258,7 +266,12 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知刷新（v1.6.4）：进度不动的真因不是"ROM 只认 startForeground"，
+- 通知（v1.6.5）：进度不再只依赖重投。排期移到成败判定之外（v1.6.4 一次异常就永久断链），
+  循环只做 `notify`、不再每秒 `startForeground`（前台通知归属本就由 MediaSessionService 建立）；
+  播放位置用墙钟锚点，回报卡住时按墙钟推算；`setWhen(now − position)` 配合
+  `setUsesChronometer(true)`，让 SystemUI 自行推进时间显示；自绘进度改千分比避免长音频溢出。
+  同时补上此前从未调用的 `setLargeIcon`，兜底顺序为视频封面 → 与桌面同步的应用图标 → 波形占位图。
+- 通知刷新（v1.6.4 的描述，其中"只认 startForeground"的结论已被 v1.6.5 更正）：进度不动的真因不是"ROM 只认 startForeground"，
   而是我把刷新循环挂在播放事件上、靠 `isPlaying` 续期，一旦事件缺失或首帧即暂停，
   循环就再也跑不起来（截图证据：进度条画出来了但填充为 0、时间停在 0:00）。
   现在 ticker 在服务存活期间无条件自续：播放中 1s、空闲 3s，`onCreate` 直接启动；
@@ -293,6 +306,12 @@ sha256sum audiofang-v1.5.2-arm64.apk
   注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
   所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
   精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
+- 空间感（v1.6.5）：crossfeed 之前加 **M/S 中边展宽**（`side=(l-r)/2` 单独增益至 2.4 倍，
+  mid 不动，所以人声不飘而声场变宽），再串联低通遮挡 + 全通去梳 + 441 样本环形延迟。
+  纯 crossfeed 只是把头上成像往头外推，对已录立体声变化极微，用户"一点效果没有"的反馈是准确的。
+  展宽会抬高能量，按 1/(1+0.32·mix) 归一，仿真 RMS 比 0.745 说明不是"只是变响"；
+  `DELAY_TAPS` 由 512 提到 1024，避免两路延迟互相回读。真单声道（L=R，side=0）不改变信号，
+  属物理正确行为。仍然不用任何混响。抖音封面按来源分级，取不到画面才用作者头像兜底。
 - EQ 位置参数定论（v1.6.4）：两轮真机报错把 `Config.Builder` 的九个位置参数语义钉死了
   （descriptor `IIZIZIZIZ`）：`(variant, channelCount, preEqInUse, preEqBandCount,
   mbcInUse, mbcBandCount, postEqInUse, postEqBandCount, limiterInUse)`——
@@ -884,6 +903,46 @@ v1.6.3 我断言"部分 ROM 忽略 `notify`，只认 `startForeground`"，并据
 > 之前是"构造没抛异常"、"notify 返回成功"，这次是"刷新序号在动"。
 > 没有可观测量的修复，等于没有修复。
 
+### 28. 通知要能自证：排期位置、位置锚点、largeIcon，以及抖音封面的字段陷阱
+
+v1.6.5 的四条结论都来自真机截图与仿真。
+
+**一、进度不动是三个原因叠加**
+
+- `postDelayed` 写在 `try` 分支里，`onUpdateNotification` 抛一次异常就再也不排期。
+  证据：两张相隔 7 分钟、播放不同曲目的截图里，自增序号都停在 **#5**。
+- 循环里每秒调 `startForeground`，而前台通知的归属本就由 `MediaSessionService` 建立，
+  重复调用在部分 ROM 上会掐掉后续更新。**v1.6.4 我断言"只认 startForeground"，方向正好反了。**
+- `player.currentPosition` 在自定义 AudioProcessor 链上会长时间回报同一值，显示恒为 0:00。
+  现在锚点法：回报有变化就以它为准并重置锚点，卡住时按墙钟推进。
+
+显示侧再加一层：`setWhen(now − position)` + `setUsesChronometer(true)`，
+SystemUI 可自行推进时间——这正是别的音乐应用进度会走的机制之一。
+自绘进度改用千分比（max=1000），避免 43 分钟音频的毫秒值过大导致的显示异常。
+
+**二、通知图标还是默认的：`setLargeIcon` 从未被调用。**
+
+v1.6.3/1.6.4 只把图塞进自绘 `ImageView`，系统卡片那一格一直回落默认图标。
+现在始终设 largeIcon，顺序为：视频封面 → `packageManager.getApplicationIcon()` 转位图（与桌面一致）
+→ 品牌波形图。教训：**自绘视图与平台字段是两套渲染路径，只填一边必然漏。**
+
+**三、抖音取到的是作者头像。**
+
+旧逻辑按字段名子串匹配 `cover / video_img / thumb`，而 `author.avatar_thumb` 同样含 `thumb`。
+新增 `coverWalk` 按来源分级：`video` 节点下的 cover(0) ＞ 其它 cover(1) ＞ 作者头像(2)，取最小者；
+`takeCover` 返回 `(url, kind)`，`CoverStore` 以 `kind|url` 存入 coverMap，
+界面 label 能区分「视频画面」与「作者头像兜底」。加前缀后 `status` 的空值判定必须跟着改，
+否则会把所有记录误判为无效——这条也钉了断言。
+
+**四、"空间感没效果"是设计定位问题。**
+
+crossfeed 把头上成像推到头外，对已录立体声是很微妙的变化；一听就知道"变大"的是 mid/side 展宽。
+本轮仿真实测：互相关 0.928→0.728、side/mid 能量比 0.0440→0.1865、输出/输入 RMS 0.745、
+1000 样本后残余能量比 0.000000、真单声道左右最大差 0。
+
+> 延续第 27 条：排期位置、位置锚点、largeIcon、封面类型、展宽量这五样，
+> 现在都有对应的静态断言或仿真数值，不再靠"看起来对"。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -896,14 +955,16 @@ v1.6.3 我断言"部分 ROM 忽略 `notify`，只认 `startForeground`"，并据
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知进度以刷新序号为判据**：见第五节第 25—27 条。v1.6.4 循环常驻自续，
-   状态行显示 `播放中 · 刷新 #N`。若序号在增长而进度线仍不动，那才是该 ROM 不渲染
-   自绘进度，此时用 App 内播放页进度条；若序号也不变，说明进程被系统冻结，属另一类问题。
-11. **均衡器是否生效以音效页自检文字为准**：v1.6.4 状态行会显示
+6. **通知进度有三条显示路径，任一都可能被 ROM 干预**：见第五节第 25—28 条。
+   v1.6.5 同时铺自绘进度（每次 notify 更新，千分比）、平台 `setProgress`、
+   以及 `when` + 系统计时器的自行推进；状态行 `刷新 #N` 用于判定重投是否发生。
+   三者都无效时，App 内播放页的进度条始终可精确拖拽。
+11. **空间感建议从 500 起试听**：展宽量与强度成正比，低强度变化本就有限
+    （仿真：40% 强度时互相关 0.928→0.830，100% 时 0.928→0.728），听不出属正常而非失效。
+    均衡器是否生效仍以音效页自检文字为准：显示
     `DynamicsProcessing PreEq|PostEq N 段｜构造与启用后均回读确认`，
     切档位后追加 `回读 bX 期望+Y 实得+Z ✓/✗`。
-    若仍显示"设备未接受任何 EQ 架构（具体原因）"，说明这台机器的
-    DynamicsProcessing 实现拒绝全部八种组合，界面直说，不会假装生效；
+    若显示"设备未接受任何 EQ 架构（具体原因）"，说明该机拒绝全部八种组合，界面直说；
     把整行发我即可据原因继续定位。
 7. **音效链路不走 offload**：为保证软件均衡器与双耳渲染确定生效，音频走
    `MediaCodecAudioRenderer` 的软件处理路径，功耗略高于系统旁路——
