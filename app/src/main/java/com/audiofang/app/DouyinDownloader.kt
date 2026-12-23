@@ -86,8 +86,9 @@ object DouyinDownloader {
             if (saved != null) Prefs.markDone("dy:" + vid)
             if (saved != null) {
                 val cover = DouyinApi.takeCover(vid)
-                if (!cover.isNullOrBlank())
-                    CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.DOUYIN, title), cover)
+                if (cover != null && cover.first.isNotBlank())
+                    CoverStore.save(ctx, CoverStore.keyFor(AudioLibrary.DOUYIN, title),
+                        cover.first, cover.second)
             }
             target.delete()
             if (saved == null) {

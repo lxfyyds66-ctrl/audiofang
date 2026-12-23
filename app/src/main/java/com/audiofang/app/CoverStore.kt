@@ -36,9 +36,10 @@ object CoverStore {
     }
 
     /** 已存在就跳过；失败静默——封面只是锦上添花，不能拖累下载主流程。 */
-    fun save(ctx: Context, key: String, url: String?): Boolean {
+    /** kind: video=视频画面，avatar=作者头像兜底 */
+    fun save(ctx: Context, key: String, url: String?, kind: String = "video"): Boolean {
         val real = normalize(url)
-        record(key, real)
+        record(key, if (real == null) null else kind + "|" + real)
         if (real.isNullOrBlank()) return false
         val f = fileFor(ctx, key)
         if (f.exists() && f.length() > 0) return true
@@ -162,19 +163,29 @@ object CoverStore {
         Prefs.coverMap = o.toString()
     }
 
+    /** 存的是 "kind|url"，把类型单独取出来，供界面区分画面与头像 */
+    fun kind(ctx: Context, key: String): String {
+        val o = runCatching { org.json.JSONObject(Prefs.coverMap.ifBlank { "{}" }) }
+            .getOrDefault(org.json.JSONObject())
+        val raw = o.optString(key, "")
+        if (raw.isBlank()) return "none"
+        return raw.substringBefore("|", "video")
+    }
+
     /** none=解析阶段没找到封面字段；bad=有字段但不是可用地址；ok=已抓到地址 */
     fun status(ctx: Context, key: String): String {
         val o = runCatching { org.json.JSONObject(Prefs.coverMap.ifBlank { "{}" }) }
             .getOrDefault(org.json.JSONObject())
         if (!o.has(key)) return "none"
         val v = o.optString(key)
-        if (v.isBlank()) return "none"
+        // 存的是 "kind|url"，只有竖线后为空才算没拿到可用地址
+        if (v.isBlank() || v.substringAfter("|", "").isBlank()) return "none"
         return if (localUri(ctx, key) != null) "ok" else "bad"
     }
 
     fun label(ctx: Context, key: String): String = when (status(ctx, key)) {
-        "ok" -> "封面已就绪"
-        "bad" -> "封面地址已取到但下载失败"
+        "ok" -> if (kind(ctx, key) == "avatar") "封面已就绪（作者头像兜底）" else "封面已就绪（视频画面）"
+        "bad" -> if (kind(ctx, key) == "avatar") "头像地址已取到但下载失败" else "封面地址已取到但下载失败"
         else -> "源未提供封面字段"
     }
 

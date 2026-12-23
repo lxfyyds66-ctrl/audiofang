@@ -64,13 +64,17 @@ class AudioPlayerService : MediaSessionService() {
     private val ticker = object : Runnable {
         override fun run() {
             val sess = session
-            if (sess != null) {
-                onUpdateNotification(sess)
-                if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
-                handler.postDelayed(this, if (sess.player.isPlaying) 1000L else 3000L)
-            } else {
-                handler.postDelayed(this, 1000L)
+            runCatching {
+                if (sess != null) {
+                    onUpdateNotification(sess)
+                    if (::notifier.isInitialized) notifier.push()
+                }
             }
+            // 排期必须在本轮成败判定之外。v1.6.4 把 postDelayed 写在 try 分支里，
+            // onUpdateNotification 一抛异常就再也不排期 —— 用户两张相隔 7 分钟的截图里
+            // 刷新序号都停在 #5，就是这个原因。
+            val playing = runCatching { sess?.player?.isPlaying == true }.getOrDefault(true)
+            handler.postDelayed(this, if (playing) 1000L else 3000L)
         }
     }
 
@@ -78,7 +82,7 @@ class AudioPlayerService : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             // 立刻刷一次按钮态与进度，循环本身由 onCreate 启动并自续
             session?.let { onUpdateNotification(it) }
-            if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
+            if (::notifier.isInitialized) notifier.push()
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -89,7 +93,7 @@ class AudioPlayerService : MediaSessionService() {
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             session?.let { onUpdateNotification(it) }
-            if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
+            if (::notifier.isInitialized) notifier.push()
         }
     }
 

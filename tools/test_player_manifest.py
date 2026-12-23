@@ -181,8 +181,23 @@ def main():
     check("进度自绘与平台字段并存",
           '"setProgress"' in ans and ".setProgress(" in ans,
           "自绘进度负责该 ROM，平台字段兜其他 ROM")
-    check("刷新走 startForeground", "pushVia" in ans and "startForeground(" in ans,
-          "前台服务通知在部分 ROM 忽略 notify，只认 startForeground")
+    # v1.6.5：startForeground 已由 MediaSessionService 在建前台服务时调用过一次，
+    # 循环里每秒重复调用会让刷新停在第 5 次左右（真机两张截图序号都停在 #5），故只做 notify
+    check("loop posts via notify only",
+          "pushVia" not in ans and "notify(" in ans,
+          "循环内重复 startForeground 会被 ROM 掐掉")
+    check("large icon always set",
+          ".setLargeIcon(" in ans and "appIconBitmap" in ans,
+          "不设 largeIcon 时通知左侧只能回落成系统默认图标")
+    check("wall-clock position fallback",
+          "anchorWall" in ans and "anchorPos + (now - anchorWall)" in ans,
+          "currentPosition 卡住不回报时进度会永远显示 0:00")
+    check("system timebase given",
+          "setWhen(System.currentTimeMillis() - posCapped)" in ans and "setUsesChronometer" in ans,
+          "when 设成开始时刻并开计时器，显示才能自行往前走")
+    check("cover falls back to app icon",
+          "artwork(meta, title) ?: appIconBitmap() ?: placeholderBitmap()" in ans,
+          "用户要求通知图标与应用同步")
     check("封面优先内联字节", "artworkData" in ans and "placeholderBitmap" in ans,
           "system_server 读不到应用私有目录的 file://")
 
@@ -196,8 +211,9 @@ def main():
 
     svcx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
                    encoding="utf-8").read()
-    check("ticker 用 pushVia", "notifier.pushVia(this@AudioPlayerService)" in svcx,
-          "每秒必须通过 startForeground 重投")
+    check("ticker 只做 notify 重投",
+          "notifier.push()" in svcx and "pushVia" not in svcx,
+          "v1.6.5 结论反转：循环里每秒 startForeground 会让刷新停在第 5 次左右")
     check("会话 id 补挂", "onPlaybackStateChanged" in svcx and "AudioFx.attach(it.audioSessionId)" in svcx,
           "AudioTrack 建好之前 audioSessionId 可能为 0")
     check("periodic position update", "setPeriodicPositionUpdateEnabled(true)" in svcx,
@@ -230,9 +246,9 @@ def main():
 
     sv4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
                   encoding="utf-8").read()
-    check("ticker 自续不依赖播放事件",
-          "handler.postDelayed(this, if (sess.player.isPlaying) 1000L else 3000L)" in sv4,
-          "靠 isPlaying 续期会让循环在暂停态或事件缺失时断掉")
+    check("ticker 排期在异常判定之外",
+          re.search(r"runCatching [\s\S]{0,900}?val playing", svcx) is not None,
+          "postDelayed 必须写在 try 之外，否则一抛异常就再也不排期（真机序号停在 #5 的成因）")
     check("onCreate 启动刷新循环", "handler.post(ticker)" in sv4,
           "通知必须在服务存活期持续更新，否则停在首次快照")
 
@@ -240,6 +256,38 @@ def main():
                   encoding="utf-8").read()
     check("通知显示刷新序号", "seq++" in an4 and "刷新 #" in an4,
           "让重投是否发生变成肉眼可验证的证据")
+
+    # ---- v1.6.5：通知图标/时基/排期 + 抖音封面分级 + 中边展宽 ----
+    dy5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinApi.kt"),
+                  encoding="utf-8").read()
+    check("抖音封面按来源分级",
+          "coverWalk" in dy5 and "out += 2 to it" in dy5 and "minByOrNull" in dy5,
+          "author.avatar_thumb 含 thumb，旧匹配会把它当封面（用户截图为作者头像）")
+    check("头像仅作兜底",
+          'return best.second to if (best.first == 2) "avatar" else "video"' in dy5,
+          "优先取视频画面，取不到才用作者头像")
+    check("takeCover 带类型", "fun takeCover(vid: String): Pair<String, String>?" in dy5,
+          "类型要带到存储层，界面才说得清拿的是哪种图")
+    check("下载侧带上类型", "cover.first, cover.second" in io.open(
+        os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinDownloader.kt"),
+        encoding="utf-8").read(), "存储时要知道拿到的是画面还是头像")
+
+    cs5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
+                  encoding="utf-8").read()
+    check("封面类型有记录", "fun kind(ctx: Context, key: String): String" in cs5
+          and "作者头像兜底" in cs5, "界面要能区分视频画面与头像兜底")
+    check("kind 前缀不破坏状态判定", 'v.substringAfter("|", "").isBlank()' in cs5,
+          "存储加 kind 前缀后，status 的空值判断必须跟着改")
+
+    bp5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "BinauralAudioProcessor.kt"),
+                  encoding="utf-8").read()
+    check("空间感含中边展宽", "SIDE_MAX" in bp5 and "val side = (l0 - r0)" in bp5,
+          "只有 crossfeed 时用户听不出变化，v1.6.5 加 M/S 展宽")
+    check("展宽后响度归一", "NORM_MAX" in bp5 and "* norm" in bp5,
+          "展宽抬高能量，不归一会变成单纯变响")
+    check("延迟线足够长", re.search(r"DELAY_TAPS = (1024|[6-9][0-9]{2}|[0-9]{4,})", bp5) is not None,
+          "延迟线太短会让两路延迟互相回读")
+    check("仍无混响反馈", "feedback" not in bp5.lower(), "空间感不得引入拖尾")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

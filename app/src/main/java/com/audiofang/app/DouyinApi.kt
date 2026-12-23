@@ -182,7 +182,7 @@ object DouyinApi {
         }
         if (vid == null) throw ApiError("无法解析视频ID")
         var parsed: Pair<String, String>? = null
-        var cover: String? = null
+        var cover: Pair<String, String>? = null
         for (i in 1..3) {
             val (_, _, body) = fetch("https://www.iesdouyin.com/share/video/$vid/")
             val router = routerData(body)
@@ -217,8 +217,10 @@ object DouyinApi {
     }
 
     /** 解析时顺手记下的封面地址，下载成功后由 DouyinDownloader 取走并落盘。 */
-    private val covers = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun takeCover(vid: String): String? = covers.remove(vid)
+    private val covers = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
+    /** 返回 (封面地址, 类型)，video=视频画面，avatar=作者头像兜底 */
+    fun takeCover(vid: String): Pair<String, String>? = covers.remove(vid)
 
     /**
      * 在 _ROUTER_DATA 里找封面地址。
@@ -227,22 +229,47 @@ object DouyinApi {
      * 上一版只认 String 值，所以抖音侧的封面永远取不到、通知里一直是占位图。
      * 这里三种形状都吃：纯字符串、url_list/urls 数组、uri + url 模板对象。
      */
-    private fun firstCoverUrl(node: Any?, depth: Int = 0): String? {
-        if (depth > 16 || node == null) return null
+    /**
+     * 取封面，返回 (地址, 类型)，类型为 "video" 或 "avatar"。
+     *
+     * v1.6.4 只按字段名粗匹配（cover / video_img / thumb），而抖音分享页里
+     * author.avatar_thumb 同样含 thumb，于是取到的其实是**作者头像** ——
+     * 用户截图指出的正是这一点。现在按来源分级取最优：
+     *   0 = video 节点下的 cover 系字段（真视频画面）
+     *   1 = 其它位置的 cover 系字段
+     *   2 = 作者头像（只在拿不到画面时按用户要求兜底）
+     */
+    private fun firstCoverUrl(node: Any?): Pair<String, String>? {
+        val found = ArrayList<Pair<Int, String>>()
+        coverWalk(node, false, false, 0, found)
+        val best = found.minByOrNull { it.first } ?: return null
+        return best.second to if (best.first == 2) "avatar" else "video"
+    }
+
+    private fun coverWalk(node: Any?, inAuthor: Boolean, inVideo: Boolean, depth: Int,
+                          out: MutableList<Pair<Int, String>>) {
+        if (depth > 14 || node == null) return
         if (node is JSONObject) {
             for (k in node.keys()) {
-                if (!k.contains("cover", true) && !k.contains("video_img", true) &&
-                    !k.contains("thumb", true)
-                ) continue
-                pickUrl(node.opt(k))?.let { return it }
-            }
-            for (k in node.keys()) {
-                firstCoverUrl(node.opt(k), depth + 1)?.let { return it }
+                val v = node.opt(k) ?: continue
+                val kl = k.lowercase()
+                val authorish = inAuthor || kl.contains("author") || kl.contains("user") ||
+                        kl.contains("nickname")
+                val videoish = inVideo || kl == "video"
+                val coverish = kl.contains("cover") || kl.contains("video_img")
+                if (authorish && (kl.contains("avatar") || kl.contains("thumb"))) {
+                    pickUrl(v)?.let { out += 2 to it }
+                } else if (coverish && !authorish) {
+                    pickUrl(v)?.let { out += (if (videoish) 0 else 1) to it }
+                } else {
+                    coverWalk(v, authorish, videoish, depth + 1, out)
+                }
             }
         } else if (node is JSONArray) {
-            for (i in 0 until minOf(10, node.length())) firstCoverUrl(node.opt(i), depth + 1)?.let { return it }
+            for (i in 0 until minOf(12, node.length())) {
+                coverWalk(node.opt(i), inAuthor, inVideo, depth + 1, out)
+            }
         }
-        return null
     }
 
     private fun pickUrl(v: Any?, depth: Int = 0): String? {
