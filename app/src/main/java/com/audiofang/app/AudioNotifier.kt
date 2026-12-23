@@ -72,6 +72,9 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     @SuppressLint("StaticFieldLeak")
     private var latest: Notification? = null
 
+    /** 刷新序号：直接显示在通知里，用来判断重投到底有没有发生 */
+    private var seq = 0
+
     /**
      * 由服务 ticker 每秒调用。
      *
@@ -101,6 +104,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     }
 
     private fun build(p: Player): Notification {
+        seq++
         val meta = p.currentMediaItem?.mediaMetadata
         val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "音频坊"
         // player.duration 可能是 C.TIME_UNSET(-1)。上一版 dur<=0 时把进度直接归零、
@@ -120,7 +124,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
             setTextViewText(R.id.notifTitle, title)
             setTextViewText(R.id.notifState,
-                if (p.isPlaying) "播放中" else "已暂停")
+                (if (p.isPlaying) "播放中" else "已暂停") + " · 刷新 #" + seq)
             setTextViewText(R.id.notifTime, timeText)
             setInt(R.id.notifProgress, "setMax", if (dur > 0) dur.toInt() else 1000)
             setInt(R.id.notifProgress, "setProgress",

@@ -52,23 +52,33 @@ class AudioPlayerService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var notifier: AudioNotifier
 
+    /**
+     * 通知刷新循环。
+     *
+     * v1.6.3 只在 onIsPlayingChanged 里 post 一次，且循环靠 isPlaying 续期；
+     * 用户截图显示时间停在 0:00、进度无填充，说明这个循环没能持续跑起来
+     * （事件顺序或暂停态起步都会让它断掉）。
+     * 现在改成服务存活期间**无条件自续**的循环：每 1000ms 推一次，
+     * 未播放时降到 3000ms 省资源。是否真的推出去，由 AudioNotifier 的序号在通知上可见。
+     */
     private val ticker = object : Runnable {
         override fun run() {
-            val s = session ?: return
-            // 双保险刷新：Media3 侧重投 + 自己按同一 notificationId 直投。
-            // 只依赖前者时实测进度线会停在某次快照上不动（1.6.0 用户反馈）。
-            onUpdateNotification(s)
-            // 前台服务通知只认 startForeground，notify 在部分 ROM 被忽略
-            if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
-            if (s.player.isPlaying) handler.postDelayed(this, 1000)
+            val sess = session
+            if (sess != null) {
+                onUpdateNotification(sess)
+                if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
+                handler.postDelayed(this, if (sess.player.isPlaying) 1000L else 3000L)
+            } else {
+                handler.postDelayed(this, 1000L)
+            }
         }
     }
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            handler.removeCallbacks(ticker)
-            // 暂停也要立刻刷一次，否则按钮停在播放态、进度停在旧位置
-            handler.post(ticker)
+            // 立刻刷一次按钮态与进度，循环本身由 onCreate 启动并自续
+            session?.let { onUpdateNotification(it) }
+            if (::notifier.isInitialized) notifier.pushVia(this@AudioPlayerService)
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -209,6 +219,8 @@ class AudioPlayerService : MediaSessionService() {
             addAction(ACTION_FASTFORWARD)
         }
         ContextCompat.registerReceiver(this, commands, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // 循环不依赖播放事件启动，避免"通知停在首次快照"
+        handler.post(ticker)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

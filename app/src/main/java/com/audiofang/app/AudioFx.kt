@@ -101,47 +101,66 @@ object AudioFx {
      * 只有 config 回读确认段数吻合才算成功。这样无论厂商怎么解释参数，
      * 生效与否都由设备自己回答，不是我推断。
      */
+    /**
+     * 打开设备接受的 EQ 架构。
+     *
+     * Config.Builder 的九个位置参数描述符是 IIZIZIZIZ，两轮真机报错把它的确切含义钉死了：
+     *   v1.6.2 传 (variant, 2, false, 2, true, N, false, 0, false) → 报
+     *          "PreEqBandCount changed from 2 to 5"
+     *   v1.6.3 传 (variant, 2, false, 2, false, 0, false, 0, false) → 报
+     *          "PostEqBandCount changed from 0 to 5"
+     * 即第 2 位是 channelCount，第 3/4 位是 preEqInUse/preEqBandCount，
+     * 第 5/6 位是 mbcInUse/mbcBandCount，第 7/8 位是 postEqInUse/postEqBandCount，
+     * 第 9 位是 limiterInUse。段数**必须在构造时就声明对**，之后再改会被拒。
+     *
+     * 因此这里直接在构造里声明目标 stage 与段数，不再叠加 Channel（避免二次声明冲突），
+     * 并保留 config 回读校验：PreEq、PostEq 各按 15/10/5 段试探，只认回读结果。
+     */
     private fun openDp(id: Int): DynamicsProcessing? {
         var lastErr = ""
         for (post in listOf(false, true)) {
-            for (bands in CANDIDATES.map { it.first }) {
-                val eq = DynamicsProcessing.Eq(true, true, bands)
+            for ((bands, table) in CANDIDATES) {
                 val d = runCatching {
                     val cfg = DynamicsProcessing.Config.Builder(
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2, false, 2, false, 0, false, 0, false
-                    )
-                    if (post) cfg.setPostEqAllChannelsTo(eq) else cfg.setPreEqAllChannelsTo(eq)
-                    val c = cfg.build()
-                    val got = if (post) c.postEqBandCount else c.preEqBandCount
-                    val inUse = if (post) c.isPostEqInUse else c.isPreEqInUse
+                        2,                        // channelCount
+                        if (post) false else true,   // preEqInUse
+                        if (post) 0 else bands,      // preEqBandCount
+                        false, 0,                    // mbcInUse / mbcBandCount
+                        if (post) true else false,   // postEqInUse
+                        if (post) bands else 0,      // postEqBandCount
+                        false                        // limiterInUse
+                    ).build()
+
+                    val inUse = if (post) cfg.isPostEqInUse else cfg.isPreEqInUse
+                    val got = if (post) cfg.postEqBandCount else cfg.preEqBandCount
                     if (!inUse || got != bands) {
-                        lastErr = "回读不符 %s=%s inUse=%s".format(
+                        lastErr = "构造回读不符 %s=%s inUse=%s".format(
                             if (post) "postEqBandCount" else "preEqBandCount", got, inUse)
                         return@runCatching null
                     }
-                    val e = DynamicsProcessing(0, id, c)
+                    val e = DynamicsProcessing(0, id, cfg)
                     e.enabled = true
+                    val after = e.config
+                    val aInUse = if (post) after.isPostEqInUse else after.isPreEqInUse
+                    val aGot = if (post) after.postEqBandCount else after.preEqBandCount
+                    if (!aInUse || aGot != bands) {
+                        lastErr = "启用后回读不符 %s=%s inUse=%s".format(
+                            if (post) "postEqBandCount" else "preEqBandCount", aGot, aInUse)
+                        runCatching { e.release() }
+                        return@runCatching null
+                    }
                     usePost = post
-                    freqs = CANDIDATES.first { it.first == bands }.second
+                    freqs = table
+                    selfCheck = "${if (post) "PostEq" else "PreEq"} ${bands} 段｜构造与启用后均回读确认"
                     e
-                }.onFailure {
-                    lastErr = it.message ?: it.javaClass.simpleName
-                }.getOrNull()
-                if (d != null) {
-                    selfCheck = "%s %d 段｜架构已回读确认".format(
-                        if (post) "PostEq" else "PreEq", bands)
-                    return d
-                }
-                runCatching { d?.release() }
+                }.onFailure { lastErr = it.message ?: it.javaClass.simpleName }.getOrNull()
+                if (d != null) return d
             }
         }
         selfCheck = "设备未接受任何 EQ 架构（" + lastErr + "）"
         return null
     }
-
-    /** 换档位时不重建效果器，只更新段中心频率对应的频点表 */
-    private fun syncFreqs() = Unit
 
     fun release() {
         runCatching { dp?.release() }

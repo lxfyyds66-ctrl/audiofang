@@ -217,6 +217,30 @@ def main():
     check("presetNames 与 CURVES 同集合", curves == names and "HIFI" in names,
           "不同步会让档位界面上不存在：%s / %s" % (sorted(curves), sorted(names)))
 
+    # ---- v1.6.4：位置参数语义修正 + 刷新可观测 ----
+    eq4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                  encoding="utf-8").read()
+    check("段数在构造里声明（不再靠 Channel 二次声明）",
+          "if (post) 0 else bands," in eq4 and "if (post) bands else 0," in eq4
+          and "Channel(0f" not in eq4,
+          "Config.Builder 的段数必须与目标 stage 一致，v1.6.2/1.6.3 都栽在这里")
+    check("构造后与启用后都回读", eq4.count("return@runCatching null") >= 2,
+          "只回读一次会漏掉 enabled=true 之后被改写的情况")
+    check("位置参数注释留档", "IIZIZIZIZ" in eq4, "把报错反推出来的参数语义写进注释")
+
+    sv4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("ticker 自续不依赖播放事件",
+          "handler.postDelayed(this, if (sess.player.isPlaying) 1000L else 3000L)" in sv4,
+          "靠 isPlaying 续期会让循环在暂停态或事件缺失时断掉")
+    check("onCreate 启动刷新循环", "handler.post(ticker)" in sv4,
+          "通知必须在服务存活期持续更新，否则停在首次快照")
+
+    an4 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read()
+    check("通知显示刷新序号", "seq++" in an4 and "刷新 #" in an4,
+          "让重投是否发生变成肉眼可验证的证据")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0
