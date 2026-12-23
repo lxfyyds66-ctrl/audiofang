@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.7**（versionCode 40）
+当前版本：**v1.5.8**（versionCode 41）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.7 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.7/audiofang-v1.5.7-arm64.apk>
 - **v1.5.6 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.6/audiofang-v1.5.6-arm64.apk>
 - **v1.5.5 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.5/audiofang-v1.5.5-arm64.apk>
 - **v1.5.4 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.4/audiofang-v1.5.4-arm64.apk>
@@ -20,13 +21,30 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.7（当前版本，待 CI 发布）
+### v1.5.8（当前版本，待 CI 发布）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.8-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,732,331 字节） |
+| SHA-256 | ⚠️ 暂未获取（同上） |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> v1.5.8 修的是三个"看着做了、其实没生效"的实质问题：
+> ① 均衡器频段单位（`getBandFreqRange` 返回**毫赫**，上一版当赫兹用，频率标注显示成 60.0k，
+> 预设曲线全部插值到超声段，等于没生效）；② 抖音封面取不到（cover 是对象里的 `url_list` 数组，
+> 上一版只认字符串）；③ 封面下载的 Referer 对所有平台写死成 B站域，非 B站图床拿到的是错误来源。
+> 同时频段从系统给的 5 段提到自建 15 段，空间感改为混响驱动，通知进度条支持分区点按定位。
+
+### v1.5.7
 
 | 项目 | 值 |
 |---|---|
 | 文件名 | `audiofang-v1.5.7-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,724,739 字节） |
-| SHA-256 | ⚠️ 暂未获取（同上） |
+| 大小 | 89,724,739 字节（约 85.6 MiB） |
+| SHA-256 | `57b74d23692aa75171b05d38cac30c177e2783a49b8d1d80609c77f7428b2f40` |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
@@ -180,10 +198,15 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知栏（v1.5.7 起改为自绘）：卡片显示**原视频封面 + 进度条 + 上一曲/播放暂停/下一曲**，
-  每秒推进进度；封面来自转换时抓好的本地图，无封面时用品牌色波形占位图，不会再出现系统默认图标。
-  实现走 `androidx.media` 的 `DecoratedMediaCustomViewStyle` + `Builder.setCustomContentView`，
-  同时仍设置 `MediaSession` token 与 `largeIcon`，所以锁屏与系统媒体控制不受影响。
+- 通知栏（v1.5.8）：显示**原视频封面**（走系统媒体模板的 `largeIcon`，比自绘 ImageView 可靠）、
+  实时进度与时间，进度条上有 **12 个等宽点击区，点哪跳到哪**。
+  注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
+  所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
+  精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
+- 音效（v1.5.8）：优先用 `DynamicsProcessing` 预均衡自建 **15 段**（25Hz~16kHz，中心频率由本应用定义），
+  ROM 不支持时退回系统 `Equalizer`（本机实测 5 段），界面会显示**当前真正生效的引擎与段数**；
+  空间感由 `EnvironmentalReverb` 混响参数驱动（房间电平/高频衰减/衰减时间/反射与后期混响/扩散/密度）
+  叠加 `Virtualizer`，因为后者的实现质量因设备差异太大、单独用基本听不出来。
 - 视觉（v1.5.5 起）：底部导航与上一曲/播放暂停/下一曲为**图标按钮**（选中态用品牌色着色），
   文本按钮统一 **16dp 圆角 + 按压涟漪**，播放页筛选标签与每行删除按钮**右对齐**，
   背景为**一次性预渲染的静态模糊位图 + 半透明叠加层**（按尺寸与深浅模式缓存，不逐帧重算）。
@@ -506,6 +529,40 @@ media3-session 1.4.1 的 `classes.jar` 内没有任何 `ProgressStyle`/`setProgr
 > 如果某个定制系统仍忽略自定义 RemoteViews，退化表现是显示标准媒体卡片（有按钮、无进度线），
 > 这已经不是应用侧能控制的范围。
 
+### 21. 通知栏做不到"拖动"，以及三个静默失效的单位/结构坑
+
+**通知进度只能点按，不能拖动。** `RemoteViews` 的交互能力只有
+`setOnClickPendingIntent`（以及集合类控件的点击），触摸按下/移动/抬起不会跨进程送到应用，
+Android 也没有给通知暴露任何 seek 回调。系统媒体卡片上偶尔见到的可拖进度线，
+是 SystemUI 自己按 MediaSession 画的，应用无从参与，ROM 不实现就没有。
+所以 v1.5.8 的做法是：进度条本体照常渲染，上面盖 12 个等宽透明点击区，
+点第 N 格跳到 `duration * (N+0.5)/12`，并在 IntentFilter 里注册 `ACTION_SEEK`
+（漏注册的话点了不会有任何反应）。
+
+三个"不报错但功能没生效"的坑，都是这次靠实测/读 SDK 才抓出来的：
+
+- **`Equalizer.getBandFreqRange()` 返回毫赫(mHz)**，不是 Hz。
+  直接当 Hz 用，界面就会显示 `60.0k / 234.9k / 909.9k` 这种不可能的频率，
+  更要命的是预设曲线按这些值插值，全部落在超声段，每段取到的是曲线末端增益——
+  表现为"音效调了没反应"。所有频率必须先 `/1000`。
+- **抖音的 `cover` 不是字符串**，而是 `{"cover":{"uri":"...","url_list":["http..."]}}`。
+  只判断 `is String` 的话抖音侧封面永远取不到。同理 B站的 `pic` 可能是 `//i0.hdslb.com/...`
+  协议相对地址，要补 `https:`。
+- **Referer 必须按域名分别给**（hdslb→B站，byteimg/ixigua/pstatp→抖音，ytimg 不带）。
+  上一版对所有平台写死 `Referer: https://www.bilibili.com/`，对非 B站图床属于错误来源。
+  但要如实说明：**这条的必要性未能在开发环境实测确认** —— 沙箱出口 IP 访问
+  `api.bilibili.com/x/web-interface/view` 直接返回 412（风控），`i.ytimg.com` 完全不通（000），
+  唯一可达的 `i0.hdslb.com` 静态资源有无 Referer 都是 200。
+  因此按域名分派 Referer 属于保守修正，是否真的解决问题，要看设备上通知有没有出现封面。
+
+另外两条实现约束：`DynamicsProcessing` 的 `VARIANT_*` 常量挂在 **DynamicsProcessing 类本身**
+（不是 `Config`），SDK 34 里只有 `VARIANT_FAVOR_FREQUENCY_RESOLUTION` 与 `VARIANT_FAVOR_TIME_RESOLUTION`
+两个值，且**不存在** `DynamicsProcessing$SurroundVirtualizer`，所以环绕只能用
+`Virtualizer + EnvironmentalReverb` 的组合；Kotlin 也不支持相邻字符串字面量隐式拼接。
+
+> 排查这类问题的通用做法：能读 SDK 就读 `android.jar` 拿签名，能实测就实测，
+> 不要凭印象写 API 名——本版有三次编译失败就是栽在"以为存在"的成员上。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -518,8 +575,11 @@ media3-session 1.4.1 的 `classes.jar` 内没有任何 `ProgressStyle`/`setProgr
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知栏卡片自绘但仍受 ROM 约束**：见第五节第 20 条。应用侧已把自绘视图、largeIcon、
-   会话 token 三条路都铺上；个别系统仍可能忽略自定义 RemoteViews 而退化为标准媒体卡片。
+6. **通知栏进度只能点按定位，不能拖动**：见第五节第 21 条，这是 RemoteViews 的能力边界，
+   不是实现缺陷；精确拖拽用 App 内播放页的进度条。个别系统若忽略自定义视图，
+   仍会退化为标准媒体卡片（有按钮、无进度条）。
+10. **音效频段数取决于引擎**：`DynamicsProcessing` 可用时固定 15 段；只有它不可用时才退回系统
+   `Equalizer`（段数由厂商决定，本机 5 段）。界面状态行会显示实际生效的引擎，避免误判。
 7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
 8. **收藏以 MediaStore id 记录**：删掉文件再重新转换会得到新的 id，收藏关系不会自动跟过去。
 9. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
