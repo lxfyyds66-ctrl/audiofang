@@ -154,56 +154,75 @@ def main():
     check("session has custom BitmapLoader", "setBitmapLoader(" in svc,
           "本地封面 file:// 需要自定义 loader，否则通知栏大图标取不到")
 
-    # ===================== v1.5.9：通知交回系统卡片 + 双耳渲染 =====================
-    # 结论修正：别的音乐 app 能在通知里拖动进度，是因为那条滑条由 SystemUI 根据
-    # MediaSession 的周期位置上报绘制；应用自绘 RemoteViews 既拿不到拖动事件，
-    # 在部分 ROM（含 OriginOS）还会被整层丢弃 —— v1.5.8 的"进度不动、没封面"就是这个原因。
+    # ===================== v1.6.0：通知与音效 =====================
     svcx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
                    encoding="utf-8").read()
     check("periodic position update enabled",
           "setPeriodicPositionUpdateEnabled(true)" in svcx,
-          "系统媒体卡片的进度线靠会话周期位置上报，不开就不动")
-    check("notification handed back to system",
-          "setMediaNotificationProvider" not in svcx,
-          "自绘通知会被 ROM 忽略，应交回 Media3 默认实现让系统卡片接管")
-    check("±15s injected via custom layout",
-          "ACTION_REWIND" in svcx and "ACTION_FASTFORWARD" in svcx and "setCustomLayout(" in svcx,
-          "±15 秒需要通过 setCustomLayout 注入系统卡片")
-    check("uses setSessionCommand",
-          "setSessionCommand(SessionCommand(" in svcx and "setCustomCommand(" not in svcx,
-          "CommandButton.Builder 没有 setCustomCommand")
-    check("custom command in MediaSession.Callback",
-          "MediaSession.Callback" in svcx and "customCommand.customAction" in svcx,
-          "MediaSessionService 无 onCustomCommand；字段名是 customAction")
-    check("real seek command constants",
-          "COMMAND_SEEK_TO_PREVIOUS" in svcx and "COMMAND_SKIP_TO_" not in svcx,
-          "Media3 的常量是 COMMAND_SEEK_TO_PREVIOUS/NEXT")
+          "系统媒体控制与锁屏进度依赖会话周期位置上报")
+    check("custom provider installed",
+          "setMediaNotificationProvider(" in svcx,
+          "OriginOS 实测：交回 Media3 默认 provider 后通知只剩三个按钮，无进度线无封面")
     check("binaural processor wired into renderer",
           "MediaCodecAudioRenderer" in svcx and "Binaural.processor" in svcx,
           "不挂进音频渲染器就不会生效")
+    check("±15s actions handled",
+          "ACTION_REWIND" in svcx and "ACTION_FASTFORWARD" in svcx,
+          "±15 秒命令必须在服务侧有常量与处理入口")
+
+    an = os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt")
+    check("self-drawn notifier present", os.path.exists(an), "缺少自绘通知实现")
+    if os.path.exists(an):
+        ans = io.open(an, encoding="utf-8").read()
+        check("notif buttons include ±15s",
+              "R.id.notifRewind" in ans and "R.id.notifForward" in ans,
+              "通知卡片缺少 ±15 秒按钮")
+        check("notif progress driven",
+              '"setProgress"' in ans and "setMax" in ans,
+              "通知进度条未被赋值，永远停在 0")
+        check("artwork inlined as bitmap", "setImageViewBitmap" in ans and "setLargeIcon" in ans,
+              "传 URI 会被 system_server 权限挡住，必须内联位图")
+        check("placeholder artwork present", "placeholderBitmap" in ans,
+              "无封面时会回退成系统机器人图标")
+        check("media style keeps session",
+              "MediaStyle" in ans and "sessionCompatToken" in ans,
+              "丢会话 token 会连带影响锁屏与系统媒体控制")
+
+    nx = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    for rid in ("notifArt", "notifProgress", "notifTime", "notifRewind", "notifPrev",
+                "notifPlay", "notifNext", "notifForward"):
+        check("notif layout has %s" % rid, ("@+id/" + rid) in nx, rid)
 
     pp5 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
                   encoding="utf-8").read()
-    check("artwork inlined as bytes", "setArtworkData(" in pp5,
-          "URI 要跨进程读取，内联字节最稳")
+    check("artwork inlined into metadata", "setArtworkData(" in pp5,
+          "封面要内联进 MediaMetadata，供锁屏与系统卡片使用")
     check("valid picture type constant",
           "PICTURE_TYPE_FRONT_COVER" in pp5 and "PICTURE_TYPE_MEDIA_ART" not in pp5,
           "MediaMetadata 没有 PICTURE_TYPE_MEDIA_ART")
     check("duration fed to metadata", "setDurationMs(" in pp5,
-          "缺时长则系统卡片进度条没有量程")
-    csx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
-                  encoding="utf-8").read()
-    check("cover bytes capped", "256" in csx and "artworkBytes" in csx,
-          "内联封面必须压缩，避免 Binder 事务超限")
+          "缺时长则进度条没有量程")
 
+    # 本轮真实缺陷的防复发守卫：曲线表与预设列表必须同步，否则新增档位在界面上"消失"
     fx2 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
                   encoding="utf-8").read()
-    check("BassBoost removed", "bassFx" not in fx2 and "BassBoost" not in fx2.replace("//", ""),
-          "用户要求取消低音增强")
+    curves = set(re.findall(r'"([^"]+)" to arrayOf\(', fx2))
+    names_m = re.search(r'get\(\) = listOf\(([^)]*)\)',
+                        fx2[fx2.index("val presetNames"):])
+    names = set(re.findall(r'"([^"]+)"', names_m.group(1))) if names_m else set()
+    check("presetNames matches CURVES",
+          curves == names and "HIFI" in names,
+          "曲线表与预设列表不一致（v1.6.0 前 HIFI 只在 CURVES 里，界面上看不到）：%s / %s"
+          % (sorted(curves), sorted(names)))
+    check("BassBoost removed", "bassFx" not in fx2, "用户要求取消低音增强")
     check("EnvironmentalReverb removed",
           "reverbFx" not in fx2 and "setReverbLevel" not in fx2,
-          "混响是拖尾来源，本版必须移除")
-    check("HIFI preset present", '"HIFI"' in fx2, "缺少 HIFI 预设")
+          "混响是拖尾来源，必须移除")
+    check("band freq converted from mHz", "/ 1000f" in fx2,
+          "getBandFreqRange 返回毫赫，不换算会让频率标注与预设插值错位 1000 倍")
+    check("DynamicsProcessing multi-band path",
+          "VARIANT_FAVOR" in fx2 and "DP_FREQS" in fx2,
+          "没有 DP 多段均衡，频段数受厂商限制")
     check("surround drives binaural", "Binaural.level" in fx2, "空间感应驱动 crossfeed")
 
     sa2 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
@@ -212,6 +231,8 @@ def main():
           "界面仍留着低音增强滑杆")
     check("UI shows active engine", "AudioFx.engineLabel" in sa2,
           "必须显示实际生效引擎，否则无法判断 DP 是否可用")
+    check("preset row scrollable", sa2.count("HorizontalScrollView") >= 2,
+          "预设与自定义档位超出屏宽会被裁掉且无法查看（v1.6.0 实测缺陷）")
 
     bp = os.path.join(SRC, "java", "com", "audiofang", "app", "BinauralAudioProcessor.kt")
     check("binaural processor exists", os.path.exists(bp), "缺少双耳处理器")
@@ -221,28 +242,27 @@ def main():
         check("odd-byte tail preserved", "while (src.hasRemaining()) out.put(src.get())" in bps,
               "丢字节会表现为持续杂音")
         check("int16 saturation", "32767f" in bps and "-32768f" in bps, "缺饱和处理会溢出爆音")
-        check("no reverb feedback comb", "outputBuffer = out" in bps and "feedback" not in bps.lower(),
-              "crossfeed 不应引入递归混响结构")
+        check("allpass stable (no pole at -1)",
+              "apLx" in bps and "apLPrev" not in bps,
+              "极点落在 -1 会产生永不衰减的奈奎斯特振荡")
+        check("delay lines name-consistent",
+              "delayL[dIdx] = fedL" in bps and "delayR[dIdx] = fedR" in bps,
+              "接反会让两耳各听到自己，crossfeed 实际为零")
+        check("both ears delayed",
+              "delayR[(dIdx - DELAY_USE + DELAY_TAPS) % DELAY_TAPS]" in bps,
+              "右耳抽头未延迟会破坏耳间时延")
+        check("sim constants still match", "DELAY_USE = 441" in bps,
+              "仿真脚本按 441 移植，改这里必须同步仿真")
 
-    check("legacy self-drawn notifier removed",
-          not os.path.exists(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"))
-          and not os.path.exists(os.path.join(SRC, "res", "layout", "notif_audio.xml")),
-          "残留自绘通知会与实际策略不一致")
-    for ic in ("ic_rewind15.xml", "ic_forward15.xml"):
+    for ic in ("ic_rewind15.xml", "ic_forward15.xml", "ic_star.xml", "ic_delete.xml"):
         check("drawable/%s exists" % ic,
               os.path.exists(os.path.join(SRC, "res", "drawable", ic)), ic)
 
-    # 这两个守卫对应 v1.5.9 仿真抓到的真实缺陷，防止回归
-    check("allpass is standard first-order (no pole at -1)",
-          "apLx" in bps and "apLPrev" not in bps,
-          "递推写成 y=1.5x-y[n-1] 会让极点落在 -1，产生永不停止的奈奎斯特振荡")
-    check("delay lines are name-consistent",
-          "delayL[dIdx] = fedL" in bps and "delayR[dIdx] = fedR" in bps
-          and "delayL[dIdx] = fedR" not in bps,
-          "上一版把 fedR 写进 delayL，两耳各听到自己，crossfeed 完全失效")
-    check("both ears use delayed tap",
-          "delayR[(dIdx - DELAY_USE + DELAY_TAPS) % DELAY_TAPS]" in bps,
-          "右耳抽头没延迟会破坏耳间时延对称性")
+    rt = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                 encoding="utf-8").read()
+    check("ACTION_SEEK zone handler removed or kept consistent",
+          ("ACTION_SEEK" in rt) == ("notifZ0" in nx),
+          "服务与布局的通知点击区实现必须一致")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

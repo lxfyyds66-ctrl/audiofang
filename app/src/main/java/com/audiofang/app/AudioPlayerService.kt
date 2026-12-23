@@ -48,6 +48,7 @@ import com.google.common.util.concurrent.ListenableFuture
 class AudioPlayerService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var notifier: AudioNotifier
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -176,6 +177,10 @@ class AudioPlayerService : MediaSessionService() {
             .build()
         AudioFx.attach(player.audioSessionId)
         player.addListener(listener)
+        // 自绘通知层：OriginOS 只在这层存在时才画出进度线与自定义按钮，
+        // 交回 Media3 默认 provider 会退化成三个标准按钮的最简卡片（v1.5.9 实测）。
+        notifier = AudioNotifier(applicationContext)
+        setMediaNotificationProvider(notifier)
 
         val filter = IntentFilter().apply {
             addAction(ACTION_PREV)

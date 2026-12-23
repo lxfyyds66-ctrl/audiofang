@@ -201,7 +201,8 @@ object AudioFx {
     )
 
     val presetNames: List<String>
-        get() = listOf("原声", "人声增强", "低音强化", "古典", "播客", "摇滚", "夜听", "现场")
+        // 注意：这里必须与 CURVES 保持同步 —— v1.5.9 就是漏了 HIFI，        // 曲线写进 CURVES 却没进列表，界面上自然找不到
+        get() = listOf("原声", "人声增强", "低音强化", "古典", "播客", "摇滚", "夜听", "现场", "HIFI")
 
     private fun f(hz: Float, db: Float) = floatArrayOf(hz, db)
 

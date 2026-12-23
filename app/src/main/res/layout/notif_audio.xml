@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  播放通知的自绘内容视图。
+
+  为什么必须自绘：实测 OriginOS 只在有自绘内容视图时才出现进度线（1.5.7/1.5.8 截图为证），
+  交回 Media3 默认 provider 后（1.5.9）通知退化成只有三个按钮的最简卡片。
+  本版两条路同时铺：自绘区给进度与 ±15 秒，MediaStyle + sessionCompatToken 保住锁屏与系统控制。
+
+  封面用 setImageViewBitmap 内联（不走 URI），system_server 没有权限读应用私有目录，
+  这是 1.5.9 通知没封面的直接原因。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false"
+    android:orientation="vertical"
+    android:paddingLeft="8dp"
+    android:paddingTop="4dp"
+    android:paddingRight="8dp"
+    android:paddingBottom="4dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/notifArt"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:contentDescription="封面"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_tab_play" />
+
+        <TextView
+            android:id="@+id/notifTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="音频坊"
+            android:textColor="#FF20242B"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/notifTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="0:00"
+            android:textColor="#FF6B7280"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/notifProgress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:max="100"
+        android:progress="0" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/notifRewind"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:contentDescription="后退 15 秒"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_rewind15" />
+
+        <ImageView
+            android:id="@+id/notifPrev"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:contentDescription="上一曲"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_previous" />
+
+        <ImageView
+            android:id="@+id/notifPlay"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:contentDescription="播放或暂停"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play" />
+
+        <ImageView
+            android:id="@+id/notifNext"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:contentDescription="下一曲"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_next" />
+
+        <ImageView
+            android:id="@+id/notifForward"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:contentDescription="前进 15 秒"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_forward15" />
+    </LinearLayout>
+</LinearLayout>

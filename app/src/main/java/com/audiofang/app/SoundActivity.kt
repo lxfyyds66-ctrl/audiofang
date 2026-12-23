@@ -50,8 +50,13 @@ class SoundActivity : AppCompatActivity() {
         status = text("正在初始化系统均衡器……", 12f, false, bottom = 8)
         col.addView(status)
 
-        col.addView(text("预设", 14f, true, top = 12, bottom = 6))
-        presetsBox = rowContainer(wrap = true).also { col.addView(it) }
+        col.addView(text("预设（可左右滑动查看全部）", 14f, true, top = 12, bottom = 6))
+        // 9 个预设一行放不下，之前用的是普通横向 LinearLayout，        // 超出宽度直接裁掉且无法滚动，用户看到的就是"预设少了几个"
+        presetsBox = rowContainer(wrap = true)
+        col.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(presetsBox)
+        })
 
         col.addView(text("频段增益", 14f, true, top = 12, bottom = 4))
         bandsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -72,8 +77,12 @@ class SoundActivity : AppCompatActivity() {
         acts.addView(actionButton("全部归零", 8f) { zeroBands() })
         col.addView(acts)
 
-        col.addView(text("已保存的自定义档位（长按可重命名/删除）", 14f, true, top = 16, bottom = 6))
-        customBox = rowContainer(wrap = true).also { col.addView(it) }
+        col.addView(text("已保存的自定义档位（长按可重命名/删除，可左右滑动）", 14f, true, top = 16, bottom = 6))
+        customBox = rowContainer(wrap = true)
+        col.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(customBox)
+        })
 
         scroll.addView(col)
         setContentView(scroll)
