@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.5**（versionCode 38）
+当前版本：**v1.5.6**（versionCode 39）
 
 ---
 
@@ -12,19 +12,35 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.5 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.5/audiofang-v1.5.5-arm64.apk>
 - **v1.5.4 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.4/audiofang-v1.5.4-arm64.apk>
 - **v1.5.3 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.3/audiofang-v1.5.3-arm64.apk>
 - **v1.5.2 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.2/audiofang-v1.5.2-arm64.apk>
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.5（当前版本，待 CI 发布）
+### v1.5.6（当前版本，待 CI 发布）
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.6-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,713,385 字节） |
+| SHA-256 | ⚠️ 暂未获取（同上） |
+| 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
+| 系统要求 | **Android 10 及以上**（minSdk 29） |
+| 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
+
+> v1.5.6 是功能+观感版：播放页筛选行改为六枚等宽标签铺满整行并新增「收藏」，
+> 长按音频可加入可自定义名称的二级收藏夹；删除图标改为固定宽度的右列；
+> 通知栏新增原视频封面；设置页新增「音效设置」（系统均衡器 + 低音/环绕，可命名保存）。
+
+### v1.5.5
 
 | 项目 | 值 |
 |---|---|
 | 文件名 | `audiofang-v1.5.5-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（视觉版，需 CI 发布后回填；本地构建实测 89,655,804 字节） |
-| SHA-256 | ⚠️ 暂未获取（同上） |
+| 大小 | 89,655,804 字节（约 85.5 MiB） |
+| SHA-256 | `ebcf4202f7eb2f93cc2b037fe3479e3bb146948bbf199048de36c07db76648d0` |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
@@ -142,6 +158,12 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - **登录 / Cookie 设置页**：B站登录、抖音登录、油管 Cookie 三栏，每栏显示状态并带尾部「检测」按钮，
   进入页面自动刷新一次；油管 Cookie 支持粘贴与**从文件导入**。
 - 播放列表/合集**复选框勾选**（默认不选，顶部带「全选」开关）。
+- 收藏（v1.5.6 起）：**长按**播放页任意音频即可加入/移出收藏夹，收藏夹名称自定义、可重命名与删除，
+  选中「收藏」标签后出现二级收藏夹筛选行；收藏以 MediaStore id 记录，渲染时与现存文件求交集。
+- 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
+  内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
+  注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
+- 通知栏（v1.5.6 起）：转换成功时顺手抓取平台封面存本地，播放时作为通知栏大图标显示（离线同样可见）。
 - 视觉（v1.5.5 起）：底部导航与上一曲/播放暂停/下一曲为**图标按钮**（选中态用品牌色着色），
   文本按钮统一 **16dp 圆角 + 按压涟漪**，播放页筛选标签与每行删除按钮**右对齐**，
   背景为**一次性预渲染的静态模糊位图 + 半透明叠加层**（按尺寸与深浅模式缓存，不逐帧重算）。
@@ -225,6 +247,10 @@ app/src/main/java/com/audiofang/app/
 ├── LoginCookieActivity.kt 登录 / Cookie 设置二级页：三栏状态 + 每栏尾部「检测」
 ├── AudioPlayerService.kt  MediaSessionService：后台播放、通知栏与锁屏控制由 Media3 托管
 ├── BlurBackdrop.kt        静态模糊背景：小画布绘制 → 双线性放大当模糊 → 烘焙叠加层
+├── Favorites.kt           收藏夹：多收藏归属、重命名/删除、失效项清理（存 Prefs.favJson）
+├── AudioFx.kt             系统均衡器 + 低音/环绕：预设曲线按频段中心频率插值，可命名保存
+├── SoundActivity.kt       音效设置页：预设 + 逐段滑杆 + 自定义档位管理
+├── CoverStore.kt          封面抓取与本地缓存 + 喂给 Media3 的 BitmapLoader
 ├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
 ├── PlayerPage.kt          播放页视图：列表、筛选标签、播放条、删除确认
 ├── UpdateManager.kt       应用内更新：查 Release / 下载 / SHA-256 校验 / FileProvider 拉起安装
@@ -420,6 +446,25 @@ v1.5.3 实测踩到，都是「不报错但功能没了」那一类：
 文本按钮的圆润化走主题的 `buttonStyle` 与 `android:buttonStyle` 双声明——
 代码里 `new` 出来的 Button 只认框架那个，XML 里的走 appcompat 那个，少设一个就会一半圆一半方。
 
+### 19. 通知栏进度条不是应用能控制的东西
+
+实测确认（不是推测）：把 media3-session 1.4.1 的整个 `classes.jar` 扫一遍，
+`ProgressStyle` / `setProgress` / `ProgressBar` **零引用**；`android.app.Notification$ProgressStyle`
+在 SDK 34 的公开 `android.jar` 里也**不存在**。也就是说通知卡片上那条进度线由 SystemUI
+根据 MediaSession 上报的 `PlaybackState`（position / updateTime / buffered / speed）自行绘制，
+应用侧没有公开 API 可以强制画它。Media3 已经正确上报了这些字段，
+所以在原生系统上会出现；在部分定制 ROM（含 OriginOS）上是否出现由系统决定。
+
+能确定做掉的只有封面：`DefaultMediaNotificationProvider` 内部会经 `BitmapLoader` 取图再 `setLargeIcon`，
+但 `SimpleBitmapLoader` 只走 HTTP，读不到我们存在 `cacheDir` 的 `file://` 本地封面，
+所以换成 `CoverBitmapLoader`（file:// 本地解码，其余走网络）并通过 `MediaSession.Builder.setBitmapLoader()` 注入
+（该方法是 1.3.0 之后加的，1.3.1 没有）。
+
+> 另两条与封面/音效有关的硬事实：
+> 入库文件名不含 ID（第 6 条），历史文件没留源链接，**只有 v1.5.6 之后新转换的文件有封面**；
+> `BassBoost` / `Virtualizer` 的 setter 叫 `setStrength(short)`、getter 才叫 `getRoundedStrength()`，
+> 命名不对称，Kotlin 合成不出属性，写成属性赋值直接编译失败。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -432,7 +477,10 @@ v1.5.3 实测踩到，都是「不报错但功能没了」那一类：
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
+6. **通知栏进度线取决于 ROM**：见第五节第 19 条，应用侧无公开 API 可控；App 内播放条进度是精确的。
+7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
+8. **收藏以 MediaStore id 记录**：删掉文件再重新转换会得到新的 id，收藏关系不会自动跟过去。
+9. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
    多人共用一个出口 IP 时会撞上限，届时提示「检查过于频繁」，改用发布页下载即可。
 
 > 开源许可证为 **GPL-3.0-or-later**，`LICENSE` 是 FSF 官方原文，详见第九节。
