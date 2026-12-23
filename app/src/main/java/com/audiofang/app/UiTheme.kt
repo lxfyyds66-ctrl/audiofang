@@ -60,6 +60,21 @@ object UiTheme {
         e.setHintTextColor(color(e.context, R.color.af_text_hint))
     }
 
+    /** 代码里 new 出来的文本按钮吃不到主题的 buttonStyle，需要显式套同一套圆角样式。 */
+    fun roundButton(b: android.widget.Button) {
+        b.background = androidx.core.content.ContextCompat.getDrawable(b.context, R.drawable.bg_button)
+        b.setTextColor(color(b.context, R.color.af_text_body))
+        b.isAllCaps = false
+        b.minimumHeight = (44 * b.context.resources.displayMetrics.density).toInt()
+    }
+
+    /** 图标按钮选中态：当前项用品牌色，其余用次要文字色。 */
+    fun tintIcon(v: android.widget.ImageView, on: Boolean) {
+        v.imageTintList = android.content.res.ColorStateList.valueOf(
+            color(v.context, if (on) R.color.af_brand else R.color.af_text_secondary)
+        )
+    }
+
     fun divider(ctx: Context): Int = color(ctx, R.color.af_divider)
 
     fun window(ctx: Context): Int = color(ctx, R.color.af_window)

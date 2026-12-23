@@ -13,5 +13,19 @@ class AudioFangApp : Application() {
         super.onCreate()
         Prefs.init(this)
         UiTheme.applyToApp()
+        // 背景在 Activity 创建时就贴到 android.R.id.content 上，
+        // 这样四个页面一处都不用改；布局根节点没有自己的背景，能透出来。
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {
+                BlurBackdrop.attach(a)
+            }
+
+            override fun onActivityStarted(a: android.app.Activity) = Unit
+            override fun onActivityResumed(a: android.app.Activity) = Unit
+            override fun onActivityPaused(a: android.app.Activity) = Unit
+            override fun onActivityStopped(a: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(a: android.app.Activity) = Unit
+        })
     }
 }

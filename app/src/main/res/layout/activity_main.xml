@@ -307,25 +307,31 @@
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
 
-        <Button
+        <ImageButton
             android:id="@+id/btnTabHome"
+            style="@style/Widget.AudioFang.IconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="首页" />
+            android:contentDescription="首页"
+            android:src="@drawable/ic_tab_home" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnTabPlayer"
+            style="@style/Widget.AudioFang.IconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="播放" />
+            android:contentDescription="播放"
+            android:src="@drawable/ic_tab_play" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnTabSettings"
+            style="@style/Widget.AudioFang.IconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="设置" />
+            android:contentDescription="设置"
+            android:src="@drawable/ic_tab_settings" />
     </LinearLayout>
 </LinearLayout>

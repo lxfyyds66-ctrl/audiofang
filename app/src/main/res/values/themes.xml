@@ -22,6 +22,11 @@
         <item name="android:textColorTertiary">@color/af_text_secondary</item>
         <item name="android:textColorHint">@color/af_text_hint</item>
         <item name="android:textColorLink">@color/af_brand</item>
+
+        <!-- 全局圆润化：XML 里的 Button 与代码里 new 出来的 Button 都要覆盖，
+             所以 appcompat 的 buttonStyle 和框架的 android:buttonStyle 一起设 -->
+        <item name="buttonStyle">@style/Widget.AudioFang.Button</item>
+        <item name="android:buttonStyle">@style/Widget.AudioFang.Button</item>
     </style>
 
     <!-- 布局里的文字统一走这几个样式，深浅两套自动切换 -->
@@ -44,5 +49,25 @@
         <item name="android:textColor">@color/af_text_body</item>
         <item name="android:textColorHint">@color/af_text_hint</item>
         <item name="android:backgroundTint">@color/af_brand</item>
+    </style>
+    <!-- 文本按钮：圆角填充 + 不强制全大写，深浅两套各自取色 -->
+    <style name="Widget.AudioFang.Button" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:background">@drawable/bg_button</item>
+        <item name="android:textColor">@color/af_text_body</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:gravity">center</item>
+    </style>
+
+    <!-- 图标按钮：无边框透明底，44dp 触摸热区，不参与圆润化 -->
+    <style name="Widget.AudioFang.IconButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:padding">8dp</item>
     </style>
 </resources>

@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -50,9 +51,9 @@ class PlayerPage(
     private val nowPlaying: TextView = root.findViewById(R.id.nowPlaying)
     private val timeText: TextView = root.findViewById(R.id.timeText)
     private val seek: SeekBar = root.findViewById(R.id.seek)
-    private val btnPlayPause: Button = root.findViewById(R.id.btnPlayPause)
-    private val btnPrev: Button = root.findViewById(R.id.btnPrev)
-    private val btnNext: Button = root.findViewById(R.id.btnNext)
+    private val btnPlayPause: ImageButton = root.findViewById(R.id.btnPlayPause)
+    private val btnPrev: ImageButton = root.findViewById(R.id.btnPrev)
+    private val btnNext: ImageButton = root.findViewById(R.id.btnNext)
 
     private var controller: MediaController? = null
     private var connecting = false
@@ -158,7 +159,7 @@ class PlayerPage(
 
     private fun syncFromPlayer() {
         val c = controller ?: return
-        btnPlayPause.text = if (c.isPlaying) "暂停" else "播放"
+        btnPlayPause.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
         val idx = c.currentMediaItemIndex
         val item = c.currentMediaItem
         nowPlaying.text = when {
@@ -221,6 +222,7 @@ class PlayerPage(
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = 6 }
+                UiTheme.roundButton(this)
                 setOnClickListener { filter = key; render() }
             }
             chipStyle(b, key == filter)
@@ -266,7 +268,7 @@ class PlayerPage(
         } else {
             c.play()
         }
-        btnPlayPause.text = if (c.isPlaying) "暂停" else "播放"
+        btnPlayPause.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
     private fun confirmDelete(item: AudioLibrary.AudioItem) {
@@ -328,12 +330,12 @@ class PlayerPage(
             }
             texts.addView(title)
             texts.addView(meta)
-            val del = Button(parent.context).apply {
-                text = "删除"
-                textSize = 12f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0)
+            val del = ImageButton(parent.context).apply {
+                setContentDescription("删除该音频")
+                setImageResource(R.drawable.ic_delete)
+                setBackgroundResource(android.R.color.transparent)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                setPadding((12 * d).toInt(), (8 * d).toInt(), 0, (8 * d).toInt())
             }
             row.addView(texts)
             row.addView(del)
@@ -362,6 +364,6 @@ class PlayerPage(
         itemView: View,
         val title: TextView,
         val meta: TextView,
-        val del: Button
+        val del: ImageButton
     ) : RecyclerView.ViewHolder(itemView)
 }

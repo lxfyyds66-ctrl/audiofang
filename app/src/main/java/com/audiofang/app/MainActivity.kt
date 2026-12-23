@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ListView
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -33,9 +34,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageHome: View
     private lateinit var pageSettings: View
     private lateinit var pagePlayer: View
-    private lateinit var btnTabHome: Button
-    private lateinit var btnTabPlayer: Button
-    private lateinit var btnTabSettings: Button
+    private lateinit var btnTabHome: ImageButton
+    private lateinit var btnTabPlayer: ImageButton
+    private lateinit var btnTabSettings: ImageButton
     private var playerPage: PlayerPage? = null
     private lateinit var engineStatus: TextView
     private lateinit var versionStatus: TextView
@@ -192,16 +193,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             playerPage?.onHidden()
         }
-        val active = ContextCompat.getColor(this, R.color.af_brand)
-        val idle = ContextCompat.getColor(this, R.color.af_text_secondary)
-        val bold = android.graphics.Typeface.BOLD
-        val normal = android.graphics.Typeface.NORMAL
-        btnTabHome.setTextColor(if (page == 0) active else idle)
-        btnTabPlayer.setTextColor(if (page == 1) active else idle)
-        btnTabSettings.setTextColor(if (page == 2) active else idle)
-        btnTabHome.setTypeface(null, if (page == 0) bold else normal)
-        btnTabPlayer.setTypeface(null, if (page == 1) bold else normal)
-        btnTabSettings.setTypeface(null, if (page == 2) bold else normal)
+        UiTheme.tintIcon(btnTabHome, page == 0)
+        UiTheme.tintIcon(btnTabPlayer, page == 1)
+        UiTheme.tintIcon(btnTabSettings, page == 2)
     }
 
     /** 设置页两行状态：引擎版本与当前版本号，都是本地读取，不联网。 */

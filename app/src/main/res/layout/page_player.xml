@@ -24,12 +24,16 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
+        android:fillViewport="true"
         android:scrollbars="none">
 
+        <!-- fillViewport + match_parent + gravity=end：五个标签整体靠右，
+             窄屏放不下时仍可向左滚动，不会被裁掉 -->
         <LinearLayout
             android:id="@+id/filterRow"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="end"
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
@@ -86,29 +90,31 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <Button
+        <ImageButton
             android:id="@+id/btnPrev"
+            style="@style/Widget.AudioFang.IconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="上一首"
-            android:textSize="12sp" />
+            android:contentDescription="上一曲"
+            android:src="@drawable/ic_skip_previous" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnPlayPause"
+            style="@style/Widget.AudioFang.IconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="播放" />
+            android:contentDescription="播放或暂停"
+            android:src="@drawable/ic_play" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnNext"
+            style="@style/Widget.AudioFang.IconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="下一首"
-            android:textSize="12sp" />
+            android:contentDescription="下一曲"
+            android:src="@drawable/ic_skip_next" />
     </LinearLayout>
 </LinearLayout>

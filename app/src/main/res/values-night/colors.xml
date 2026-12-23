@@ -12,4 +12,10 @@
     <color name="af_text_secondary">#FFB4BECC</color>
     <color name="af_text_hint">#FF7F8996</color>
     <color name="af_divider">#33FFFFFF</color>
+    <color name="af_btn_bg">#FF232D3A</color>
+    <color name="af_scrim">#D910151C</color>
+    <color name="af_blur_base_a">#FF10151C</color>
+    <color name="af_blur_base_b">#FF141B25</color>
+    <color name="af_blur_blob_a">#3D3E6BE0</color>
+    <color name="af_blur_blob_b">#3314A896</color>
 </resources>

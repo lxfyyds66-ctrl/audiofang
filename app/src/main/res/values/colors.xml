@@ -13,4 +13,10 @@
     <!-- 提示文字：原 #8A94A3 对浅底只有 2.86:1，看不清；压深到 4.68:1，过 WCAG AA -->
     <color name="af_text_hint">#FF657080</color>
     <color name="af_divider">#26000000</color>
+    <color name="af_btn_bg">#FFE6EBF3</color>
+    <color name="af_scrim">#B3F5F7FB</color>
+    <color name="af_blur_base_a">#FFEFF3FA</color>
+    <color name="af_blur_base_b">#FFE4EAF5</color>
+    <color name="af_blur_blob_a">#2E2B53C9</color>
+    <color name="af_blur_blob_b">#2612B5A5</color>
 </resources>
