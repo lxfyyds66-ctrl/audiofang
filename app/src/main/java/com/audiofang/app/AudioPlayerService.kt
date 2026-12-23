@@ -67,6 +67,17 @@ class AudioPlayerService : MediaSessionService() {
                 AudioNotifier.ACTION_PREV -> p.seekToPrevious()
                 AudioNotifier.ACTION_NEXT -> p.seekToNext()
                 AudioNotifier.ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
+                AudioNotifier.ACTION_SEEK -> {
+                    // RemoteViews 派发不了拖动事件，只能按分区点按定位
+                    val zone = intent.getIntExtra(AudioNotifier.EXTRA_ZONE, -1)
+                    val dur = p.duration
+                    if (zone in 0 until AudioNotifier.ZONES && dur > 0) {
+                        val target = (dur * (zone + 0.5f) / AudioNotifier.ZONES).toLong()
+                        runCatching { p.seekTo(target.coerceIn(0L, dur - 1)) }
+                        handler.removeCallbacks(ticker)
+                        handler.post(ticker)
+                    }
+                }
             }
         }
     }
@@ -91,6 +102,7 @@ class AudioPlayerService : MediaSessionService() {
             addAction(AudioNotifier.ACTION_PREV)
             addAction(AudioNotifier.ACTION_TOGGLE)
             addAction(AudioNotifier.ACTION_NEXT)
+            addAction(AudioNotifier.ACTION_SEEK)
         }
         ContextCompat.registerReceiver(this, commands, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }

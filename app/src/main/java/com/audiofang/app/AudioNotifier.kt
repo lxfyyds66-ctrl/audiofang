@@ -15,13 +15,10 @@ import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.util.LruCache
 import android.util.Log
+import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
-// 两个 NotificationCompat 同名不同包：Builder 用 core 的，媒体样式用 media 的，
-// 所以给后者起别名，避免无限定名引用
-import androidx.media.app.NotificationCompat as MediaNotificationCompat
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaNotification
@@ -29,15 +26,13 @@ import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
 
 /**
- * 自定义播放通知。
+ * 播放通知。
  *
- * 为什么要自己写：Media3 默认通知在部分定制 ROM（实测 OriginOS）上不显示封面、也没有进度线，
- * 而 media3-session 整个 jar 里根本没有 ProgressStyle/setProgress/ProgressBar 的引用，
- * 说明默认实现压根没打算画。这里用 DecoratedMediaCustomViewStyle：
- * 既保留媒体会话（锁屏与系统媒体控制仍走 MediaSession），又能塞自己的 RemoteViews。
+ * 分工：媒体语义（会话 token、标题副标题、动作按钮、锁屏联动）交回系统模板；
+ * 自绘部分只有进度条本体与 12 个点击区 —— 这是 RemoteViews 能做到的极限，
+ * 它只能派发点击，拖动事件不会送到应用进程，所以通知里不可能有可拖滑条。
  *
- * 同时保留三个 addAction：折叠态与不支持自定义视图的场景仍有标准按钮。
- * 进度是纯静态 ProgressBar，靠服务里每秒调一次 onUpdateNotification 推前。
+ * 封面走 setLargeIcon：系统媒体模板把 largeIcon 当专辑封面画，比我们自己塞 ImageView 更可靠。
  */
 class AudioNotifier(
     private val ctx: Context,
@@ -50,15 +45,17 @@ class AudioNotifier(
         const val ACTION_PREV = "com.audiofang.app.action.PREV"
         const val ACTION_TOGGLE = "com.audiofang.app.action.TOGGLE"
         const val ACTION_NEXT = "com.audiofang.app.action.NEXT"
+        const val ACTION_SEEK = "com.audiofang.app.action.SEEK"
+        const val EXTRA_ZONE = "zone"
+        const val ZONES = 12
         private const val TAG = "AudioNotifier"
     }
 
-    private val artCache = LruCache<String, Bitmap>(16)
+    private val artCache = LruCache<String, Bitmap>(24)
     private var placeholder: Bitmap? = null
+    private var lastUri: String? = null
 
-    init {
-        ensureChannel()
-    }
+    init { ensureChannel() }
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -94,37 +91,36 @@ class AudioNotifier(
         val art = loadArtwork(meta?.artworkUri)
 
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
-            setTextViewText(R.id.notifTitle, title)
-            setTextViewText(R.id.notifSubtitle, sub)
+            setInt(R.id.notifProgress, "setMax", if (dur > 0) dur.toInt() else 0)
+            setInt(R.id.notifProgress, "setProgress", pos.toInt())
             setTextViewText(R.id.notifTime, if (dur > 0)
                 AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur) else "")
-            setProgressBarInt(R.id.notifProgress, if (dur > 0) ((pos * 100) / dur).toInt().coerceIn(0, 100) else 0)
-            setImageViewResource(R.id.notifPlay, if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            art?.let { setImageViewBitmap(R.id.notifArt, it) }
-            setOnClickPendingIntent(R.id.notifPrev, pi(ACTION_PREV, 11))
-            setOnClickPendingIntent(R.id.notifPlay, pi(ACTION_TOGGLE, 12))
-            setOnClickPendingIntent(R.id.notifNext, pi(ACTION_NEXT, 13))
-            setOnClickPendingIntent(R.id.notifArt, openApp())
-            setOnClickPendingIntent(R.id.notifTitle, openApp())
+            for (i in 0 until ZONES) {
+                setOnClickPendingIntent(
+                    zoneId(i),
+                    pi(ACTION_SEEK, 100 + i, EXTRA_ZONE, i)
+                )
+            }
         }
 
-        // 样式本身只负责"媒体通知"语义（会话、折叠按钮、取消键），
-        // 自定义视图要从 core 的 Builder.setCustomContentView 系列注入
-        val style = MediaNotificationCompat.DecoratedMediaCustomViewStyle()
+        // 只用 javap 确认存在的成员：DecoratedMediaCustomViewStyle 继承 MediaStyle，
+        // 提供 setShowActionsInCompactView / setMediaSession，没有公开的内容高度设置
+        val style = androidx.media.app.NotificationCompat.DecoratedMediaCustomViewStyle()
             .setShowActionsInCompactView(0, 1, 2)
         runCatching { style.setMediaSession(session.sessionCompatToken) }
-            .onFailure { android.util.Log.w("AudioNotifier", "session token unavailable: ${it.message}") }
+            .onFailure { Log.w(TAG, "session token unavailable: ${it.message}") }
 
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentTitle(title)
-            .setContentText(sub)
+            .setContentText(if (dur > 0) AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur) else sub)
+            .setSubText(AudioLibrary.platformLabel(AudioLibrary.FAV))
             .setStyle(style)
             .setCustomContentView(views)
             .setCustomBigContentView(views)
-            .addAction(R.drawable.ic_skip_previous, "上一曲", pi(ACTION_PREV, 11))
-            .addAction(if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play, "播放/暂停", pi(ACTION_TOGGLE, 12))
-            .addAction(R.drawable.ic_skip_next, "下一曲", pi(ACTION_NEXT, 13))
+            .addAction(R.drawable.ic_skip_previous, "上一曲", pi(ACTION_PREV, 11, null, 0))
+            .addAction(if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play, "播放/暂停", pi(ACTION_TOGGLE, 12, null, 0))
+            .addAction(R.drawable.ic_skip_next, "下一曲", pi(ACTION_NEXT, 13, null, 0))
             .setContentIntent(openApp())
             .setOngoing(true)
             .setSilent(true)
@@ -139,13 +135,15 @@ class AudioNotifier(
         return MediaNotification(NOTIFICATION_ID, n)
     }
 
-    /** RemoteViews 没有公开的类型安全进度接口，反射调 ProgressBar.setProgress(int)。 */
-    private fun RemoteViews.setProgressBarInt(id: Int, value: Int) {
-        runCatching { setInt(id, "setProgress", value) }
+    private fun zoneId(i: Int): Int = when (i) {
+        0 -> R.id.notifZ0;   1 -> R.id.notifZ1;   2 -> R.id.notifZ2;   3 -> R.id.notifZ3
+        4 -> R.id.notifZ4;   5 -> R.id.notifZ5;   6 -> R.id.notifZ6;   7 -> R.id.notifZ7
+        8 -> R.id.notifZ8;   9 -> R.id.notifZ9;   10 -> R.id.notifZ10; else -> R.id.notifZ11
     }
 
-    private fun pi(action: String, code: Int): PendingIntent {
+    private fun pi(action: String, code: Int, extra: String?, value: Int): PendingIntent {
         val i = Intent(action).setPackage(ctx.packageName)
+        if (extra != null) i.putExtra(extra, value)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         return PendingIntent.getBroadcast(ctx, code, i, flags)
@@ -155,8 +153,8 @@ class AudioNotifier(
         val i = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        // minSdk 29，Android 12 起必须显式声明可变性；这里不需要回写 extras
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getActivity(ctx, 20, i, flags)
     }
 
@@ -167,33 +165,33 @@ class AudioNotifier(
         val bmp = runCatching {
             if (uri.scheme == "file") BitmapFactory.decodeFile(uri.path)
             else {
-                val conn = java.net.URL(uri.toString()).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 5_000
-                conn.readTimeout = 8_000
+                val conn = java.net.URL(key).openConnection() as java.net.HttpURLConnection
+                CoverStore.applyReferer(conn, key)
+                conn.connectTimeout = 6_000
+                conn.readTimeout = 10_000
                 val bytes = conn.inputStream.use { it.readBytes() }
                 conn.disconnect()
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
-        }.onFailure { Log.w(TAG, "artwork failed: ${it.message}") }.getOrNull()
+        }.onFailure { Log.w(TAG, "artwork failed for $key: ${it.message}") }.getOrNull()
         if (bmp == null) {
-            // 首次取不到时异步补一次，成功后让服务重发通知
-            Thread {
-                runCatching {
-                    val retry = if (uri.scheme == "file") BitmapFactory.decodeFile(uri.path) else null
-                    if (retry != null) { artCache.put(key, retry); refresh() }
-                }
-            }.start()
+            if (lastUri != key) {
+                lastUri = key
+                Thread {
+                    val again = runCatching { CoverStore.fetchNow(ctx, key) }.getOrNull()
+                    if (again != null) { artCache.put(key, again); refresh() }
+                }.start()
+            }
             return placeholderBitmap()
         }
         artCache.put(key, bmp)
         return bmp
     }
 
-    /** 没有封面时画一张品牌色波形占位图，避免通知栏露出系统默认机器人图标。 */
     private fun placeholderBitmap(): Bitmap? {
         placeholder?.let { return it }
         return runCatching {
-            val s = 192
+            val s = 256
             val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
             val c = Canvas(b)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -202,8 +200,8 @@ class AudioNotifier(
             c.drawRect(0f, 0f, s.toFloat(), s.toFloat(), p)
             p.shader = null
             p.color = 0xFFFFFFFF.toInt()
-            val widths = floatArrayOf(0.10f, 0.06f, 0.13f, 0.07f, 0.10f)
-            val heights = floatArrayOf(0.34f, 0.56f, 0.78f, 0.50f, 0.30f)
+            val widths = floatArrayOf(0.09f, 0.055f, 0.12f, 0.06f, 0.09f)
+            val heights = floatArrayOf(0.34f, 0.58f, 0.80f, 0.50f, 0.30f)
             var x = s * 0.16f
             for (i in widths.indices) {
                 val h = s * heights[i]

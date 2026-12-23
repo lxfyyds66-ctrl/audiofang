@@ -23,6 +23,8 @@ import java.util.concurrent.Executor
 object CoverStore {
     private const val TAG = "CoverStore"
     private const val DIR = "covers"
+    private const val UA =
+        "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
 
     fun keyFor(platform: String, title: String): String = platform + "|" + title
 
@@ -34,7 +36,9 @@ object CoverStore {
 
     /** 已存在就跳过；失败静默——封面只是锦上添花，不能拖累下载主流程。 */
     fun save(ctx: Context, key: String, url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
+        val real = normalize(url)
+        record(key, real)
+        if (real.isNullOrBlank()) return false
         val f = fileFor(ctx, key)
         if (f.exists() && f.length() > 0) return true
         return runCatching {
@@ -42,8 +46,7 @@ object CoverStore {
             conn.connectTimeout = 10_000
             conn.readTimeout = 15_000
             conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-            conn.setRequestProperty("Referer", "https://www.bilibili.com/")
+            applyReferer(conn, real)
             if (conn.responseCode !in 200..299) return false
             val bytes = conn.inputStream.use { it.readBytes() }
             conn.disconnect()
@@ -65,6 +68,72 @@ object CoverStore {
 
     fun delete(ctx: Context, key: String) {
         runCatching { fileFor(ctx, key).takeIf { it.exists() }?.delete() }
+    }
+
+    /** 图床防盗链：B站与抖音的封面都要求匹配的 Referer，ytimg 不需要。 */
+    fun applyReferer(conn: java.net.HttpURLConnection, url: String) {
+        conn.setRequestProperty("User-Agent", UA)
+        when {
+            "hdslb.com" in url -> conn.setRequestProperty("Referer", "https://www.bilibili.com/")
+            "douyin" in url || "ixigua" in url || "pstatp" in url || "byteimg" in url ->
+                conn.setRequestProperty("Referer", "https://www.douyin.com/")
+        }
+    }
+
+    /** 把地址补成绝对 URL（B站的 pic 常以 // 开头）。 */
+    fun normalize(url: String?): String? {
+        val u = url?.trim()?.replace("\\/", "/") ?: return null
+        if (u.isBlank()) return null
+        if (u.startsWith("//")) return "https:" + u
+        if (u.startsWith("http")) return u
+        return null
+    }
+
+    /** 通知侧直接按文件地址取图，顺带回填缓存，避免同一张图反复试。 */
+    fun fetchNow(ctx: Context, uriOrUrl: String): Bitmap? {
+        return runCatching {
+            if (uriOrUrl.startsWith("file:")) {
+                BitmapFactory.decodeFile(Uri.parse(uriOrUrl).path)
+            } else {
+                val conn = java.net.URL(uriOrUrl).openConnection() as java.net.HttpURLConnection
+                applyReferer(conn, uriOrUrl)
+                conn.connectTimeout = 6_000
+                conn.readTimeout = 10_000
+                val bytes = conn.inputStream.use { it.readBytes() }
+                conn.disconnect()
+                decodeScaled(bytes, 512)
+            }
+        }.getOrNull()
+    }
+
+    /** 记下每个键有没有拿到可用地址，供设置页「检测」显示诊断。 */
+    private fun record(key: String, url: String?) {
+        val cur = Prefs.coverMap
+        val o = runCatching { org.json.JSONObject(cur.ifBlank { "{}" }) }.getOrDefault(org.json.JSONObject())
+        o.put(key, url ?: "")
+        if (o.length() > 400) {
+            // 简单限长，丢掉最早写入的键，避免 SharedPreferences 无限膨胀
+            val it = o.keys()
+            var gone = 0
+            while (o.length() > 400 && it.hasNext() && gone < 200) { it.next(); it.remove(); gone++ }
+        }
+        Prefs.coverMap = o.toString()
+    }
+
+    /** none=解析阶段没找到封面字段；bad=有字段但不是可用地址；ok=已抓到地址 */
+    fun status(ctx: Context, key: String): String {
+        val o = runCatching { org.json.JSONObject(Prefs.coverMap.ifBlank { "{}" }) }
+            .getOrDefault(org.json.JSONObject())
+        if (!o.has(key)) return "none"
+        val v = o.optString(key)
+        if (v.isBlank()) return "none"
+        return if (localUri(ctx, key) != null) "ok" else "bad"
+    }
+
+    fun label(ctx: Context, key: String): String = when (status(ctx, key)) {
+        "ok" -> "封面已就绪"
+        "bad" -> "封面地址已取到但下载失败"
+        else -> "源未提供封面字段"
     }
 
     private fun decodeScaled(bytes: ByteArray, maxSide: Int): Bitmap? {

@@ -182,7 +182,68 @@ def main():
     if os.path.exists(notif):
         nx = io.open(notif, encoding="utf-8").read()
         check("notif has ProgressBar", "ProgressBar" in nx, "通知里没有进度条控件")
-        check("notif has ImageView for artwork", "ImageView" in nx, "通知里没有封面控件")
+        # v1.5.8 起封面走系统媒体模板的 largeIcon，自绘布局刻意不放 ImageView，
+    # 否则与系统模板叠加，出现上一版那种两套按钮/两行标题的重复
+    check("artwork delivered by largeIcon",
+          "setLargeIcon" in io.open(os.path.join(SRC, "java", "com", "audiofang", "app",
+                                                 "AudioNotifier.kt"), encoding="utf-8").read(),
+          "封面必须走 largeIcon，否则系统媒体卡片不画封面")
+    check("notif layout avoids duplicated controls", "ImageView" not in nx,
+          "自绘布局里不该再放封面控件，会与系统模板叠加")
+
+    # ---- v1.5.8 断言：频段单位、多段引擎、通知点按跳转、封面链路 ----
+    fx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                 encoding="utf-8").read()
+    check("band freq converted from mHz", "/ 1000f" in fx,
+          "getBandFreqRange 返回毫赫，不换算会导致频率标注与预设插值全部错位")
+    check("DynamicsProcessing multi-band path",
+          "VARIANT_FAVOR" in fx and "DP_FREQS" in fx,
+          "没走 DP 多段均衡，频段数仍受厂商 Equalizer 限制")
+    check("reverb spatial effect present",
+          "EnvironmentalReverb" in fx and "setReverbLevel" in fx,
+          "空间感只靠 Virtualizer，多数设备听不出来")
+
+    nx = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    check("notif has 12 seek zones", all(("notifZ%d" % i) in nx for i in range(12)),
+          "通知进度条缺少分区点击，无法在通知上定位进度")
+    check("notif keeps ProgressBar", "ProgressBar" in nx, "通知缺少进度条本体")
+
+    pp3 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                  encoding="utf-8").read()
+    check("service handles seek zones", "ACTION_SEEK" in pp3 and "getIntExtra" in pp3,
+          "服务没处理通知上的分区跳转")
+    check("seek broadcast registered", "addAction(AudioNotifier.ACTION_SEEK)" in pp3,
+          "ACTION_SEEK 没进 IntentFilter，点击区不会回调")
+
+    cs = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "CoverStore.kt"),
+                 encoding="utf-8").read()
+    check("per-host referer for covers", "hdslb" in cs and "ixigua" in cs,
+          "图床防盗链需按域名给 Referer，写死 B站会让抖音封面取不到")
+    check("protocol-relative url normalized", 'startsWith("//")' in cs,
+          "B站 pic 常以 // 开头，不补 https: 就是非法地址")
+    check("cover diagnostics recorded",
+          "coverMap" in io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                                encoding="utf-8").read(),
+          "没有封面诊断存储，失败时定位不了环节")
+
+    dy = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinApi.kt"),
+                 encoding="utf-8").read()
+    check("douyin cover handles url_list", "url_list" in dy,
+          "抖音 cover 是对象里的 url_list 数组，只认字符串永远取不到")
+
+    yt = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "YoutubeClient.kt"),
+                 encoding="utf-8").read()
+    check("youtube thumbnail fallback by id", "i.ytimg.com/vi/" in yt,
+          "元数据缺 thumbnail 时没有兜底地址")
+
+    an = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                 encoding="utf-8").read()
+    check("no unverified notification APIs",
+          all(x not in an for x in ("setCustomContentHeight", "FLAG_INCREMENTAL",
+                                    "FLAG_MUTABLE_COMPAT")),
+          "用了 android.jar 里不存在的成员，会编译失败")
+    check("largeIcon kept for artwork", "setLargeIcon" in an,
+          "系统媒体模板靠 largeIcon 画封面，去掉就没封面")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

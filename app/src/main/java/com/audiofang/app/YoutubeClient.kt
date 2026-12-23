@@ -98,7 +98,12 @@ object YoutubeClient {
                 audioSize = best?.size ?: 0L,
                 audioFmt = best?.fmtId ?: "",
                 audioCodec = best?.codec ?: "",
-                thumbnail = json.optString("thumbnail", json.optString("image", "")),
+                thumbnail = json.optString("thumbnail", json.optString("image", "")).ifBlank {
+                        // 元数据没给缩略图时按视频 ID 直接推，i.ytimg.com 不依赖解析结果
+                        val vid0 = json.optString("id", "")
+                        if (Regex("[A-Za-z0-9_-]{11}").matches(vid0))
+                            "https://i.ytimg.com/vi/$vid0/hqdefault.jpg" else ""
+                    },
                 success = true, error = null
             )
         } catch (e: Exception) {

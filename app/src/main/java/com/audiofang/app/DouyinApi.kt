@@ -220,20 +220,51 @@ object DouyinApi {
     private val covers = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun takeCover(vid: String): String? = covers.remove(vid)
 
-    /** 在 _ROUTER_DATA 里找第一个像图片地址的 cover 字段；找不到返回 null，不抛。 */
+    /**
+     * 在 _ROUTER_DATA 里找封面地址。
+     *
+     * 抖音的 cover 不是字符串，而是 {"cover":{"uri":"x","url_list":["http..."]}} 这种对象，
+     * 上一版只认 String 值，所以抖音侧的封面永远取不到、通知里一直是占位图。
+     * 这里三种形状都吃：纯字符串、url_list/urls 数组、uri + url 模板对象。
+     */
     private fun firstCoverUrl(node: Any?, depth: Int = 0): String? {
-        if (depth > 14 || node == null) return null
+        if (depth > 16 || node == null) return null
         if (node is JSONObject) {
             for (k in node.keys()) {
-                if (!k.contains("cover", true) && !k.contains("video_img", true)) continue
-                val v = node.opt(k)
-                if (v is String && v.startsWith("http")) return v
+                if (!k.contains("cover", true) && !k.contains("video_img", true) &&
+                    !k.contains("thumb", true)
+                ) continue
+                pickUrl(node.opt(k))?.let { return it }
             }
             for (k in node.keys()) {
                 firstCoverUrl(node.opt(k), depth + 1)?.let { return it }
             }
         } else if (node is JSONArray) {
-            for (i in 0 until minOf(8, node.length())) firstCoverUrl(node.opt(i), depth + 1)?.let { return it }
+            for (i in 0 until minOf(10, node.length())) firstCoverUrl(node.opt(i), depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun pickUrl(v: Any?, depth: Int = 0): String? {
+        if (depth > 4 || v == null) return null
+        if (v is String) {
+            val u = CoverStore.normalize(v)
+            return u ?: if (v.startsWith("http")) v else null
+        }
+        if (v is JSONArray) {
+            for (i in 0 until v.length()) {
+                val e = v.opt(i)
+                if (e is String) CoverStore.normalize(e)?.let { return it }
+            }
+            return null
+        }
+        if (v is JSONObject) {
+            for (k in listOf("url_list", "urls", "url", "uri")) {
+                pickUrl(v.opt(k), depth + 1)?.let { return it }
+            }
+            // uri + url_template 形式：把占位符换成一个可用的默认尺寸
+            val tpl = v.optString("url_list", "")
+            if (tpl.isNotBlank()) pickUrl(tpl, depth + 1)?.let { return it }
         }
         return null
     }
