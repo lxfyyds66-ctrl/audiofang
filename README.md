@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.5.9**（versionCode 42）
+当前版本：**v1.6.0**（versionCode 43）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.5.9 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.9/audiofang-v1.5.9-arm64.apk>
 - **v1.5.8 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.8/audiofang-v1.5.8-arm64.apk>
 - **v1.5.7 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.7/audiofang-v1.5.7-arm64.apk>
 - **v1.5.6 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.6/audiofang-v1.5.6-arm64.apk>
@@ -22,22 +23,33 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.5.9（当前版本，待 CI 发布）
+### v1.6.0（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.5.9-arm64.apk` |
+| 文件名 | `audiofang-v1.6.0-arm64.apk` |
 | 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 @SIZE@ 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.5.9 是缺陷修复版：通知栏交回系统媒体卡片（进度线由 SystemUI 依据会话周期位置上报绘制，
-> 是否可拖由 ROM 决定），封面改为内联 artworkData，通知新增 ±15 秒按钮；
-> 同时修掉双耳渲染两个静默缺陷（一阶全通极点落在 -1 造成永久振铃、延迟线左右接反导致
-> crossfeed 实际为零），并按需求移除「低音增强」与混响、新增 HIFI 预设。
+> v1.6.0 修的是 v1.5.9 自己引入的倒退与两处遗漏：
+> ① 通知栏重新启用自绘内容视图（OriginOS 实测：交回 Media3 默认 provider 后只剩三个按钮，
+> 没有进度线也没有封面），同时保留 MediaStyle + 会话 token，锁屏与系统控制不受影响；
+> ② 通知新增「后退 15 秒 / 前进 15 秒」按钮；
+> ③ 封面改为内联位图（`setImageViewBitmap` + `setLargeIcon`），不再依赖跨进程 URI 读取；
+> ④ HIFI 预设补进 `presetNames`（此前只写进曲线表，界面上根本不存在）；
+> ⑤ 音效页预设与自定义档位改为可横向滚动（9 个 chip 一行放不下被裁掉且无法查看）。
 > 解析、下载、入库、Cookie 落盘、抖音节流仍然一行未动。
+
+### v1.5.9
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.5.9-arm64.apk` |
+| 大小 | 89,731,442 字节（约 85.6 MiB） |
+| SHA-256 | `ad45d51dbbe453a33952e5595b936f29d5283eb9c12b4a83f0886debc02f356f` |
 
 ### v1.5.8
 
@@ -207,7 +219,13 @@ sha256sum audiofang-v1.5.2-arm64.apk
 - 音效（v1.5.6 起）：设置页「音效设置」提供系统均衡器逐段增益 + 低音增强 + 空间环绕，
   内置原声/人声增强/低音强化/古典/播客/摇滚/夜听七档预设，并可把当前调节**命名保存为自定义档位**。
   注意：只影响本应用播放时的听感，**不会修改已导出的音频文件**。
-- 通知栏（v1.5.9 起交回系统媒体卡片）：应用只提供 `MediaSession`（含周期位置上报）、
+- 通知栏（v1.6.0 起自绘 + 系统双铺）：自绘内容视图负责**封面、进度条、时间、五个按钮**
+  （后退 15 秒 / 上一曲 / 播放暂停 / 下一曲 / 前进 15 秒），并用 `MediaStyle` + 会话 token
+  保住锁屏与系统媒体控制；封面以内联位图传递（`setImageViewBitmap` / `setLargeIcon`），
+  不走 URI —— system_server 没有权限读应用私有目录，这正是 1.5.9 通知没封面的原因。
+  实测依据：OriginOS 在交回 Media3 默认 provider 后通知退化为三个按钮、无进度线、无封面，
+  所以"进度线由系统画"这一前提在该 ROM 上不成立。
+  v1.5.9 交回系统卡片的描述保留备查：应用只提供 `MediaSession`（含周期位置上报）、
   内联封面与时长，进度线、可拖滑条和按钮由系统绘制；通知按钮顺序为
   「后退 15 秒 / 上一曲 / 播放暂停 / 下一曲 / 前进 15 秒」，±15 秒走自定义 SessionCommand。
   上一版自绘描述保留备查：显示**原视频封面**（走系统媒体模板的 `largeIcon`，比自绘 ImageView 可靠）、
@@ -215,6 +233,9 @@ sha256sum audiofang-v1.5.2-arm64.apk
   注意：Android 通知里的 RemoteViews 只能派发点击，**触摸拖动事件不会送到应用进程**，
   所以通知上不存在可拖动的滑条——分区点按已经是应用侧能做到的极限（详见第五节第 21 条）。
   精确拖拽请在 App 内播放页的进度条上完成。封面抓不到时显示品牌色波形占位图。
+- HIFI 与预设可见性（v1.6.0）：音效页的预设与自定义档位放进可横向滚动容器，
+  「HIFI」按公开报道的 Harman 2019 入耳目标参数（105Hz 以下 +6.4dB 低架、
+  2.5kHz 以上 −1.4dB 高架）取样生成 —— 这是工程近似，不是厂商公布的逐点数据。
 - 音效（v1.5.9）：**移除「低音增强」与混响**（混响会带来用户不想要的拖尾）。空间感改由自研
   `BinauralAudioProcessor` 做双耳 crossfeed（低通遮挡 + 全通去梳 + 约 10ms 耳间延迟），
   挂进 `MediaCodecAudioRenderer` 的音频链；新增按 Harman 2019 入耳目标近似的 **HIFI** 预设；
@@ -312,7 +333,7 @@ app/src/main/java/com/audiofang/app/
 ├── BinauralAudioProcessor.kt 双耳 crossfeed：低通遮挡 + 全通去梳 + ITD 延迟，0 强度逐样本透传
 ├── Binaural.kt            空间感强度的进程内交接点（界面主线程写、播放器线程读）
 ├── CoverStore.kt          封面抓取与本地缓存 + 喂给 Media3 的 BitmapLoader
-├── AudioNotifier.kt       自绘播放通知：封面 + 进度条 + 按钮，绕开 Media3 默认通知不画这些的限制
+├── AudioNotifier.kt       自绘播放通知：封面位图 + 进度条 + 五个按钮（含 ±15 秒），并保留 MediaStyle 会话
 ├── AudioLibrary.kt        播放页取数：查 MediaStore.Downloads + 平台归类 + 时长补齐 + 删除
 ├── PlayerPage.kt          播放页视图：列表、筛选标签、播放条、删除确认
 ├── UpdateManager.kt       应用内更新：查 Release / 下载 / SHA-256 校验 / FileProvider 拉起安装
@@ -621,6 +642,21 @@ v1.5.9 的通知策略反转（原因见第 21 条更正）。落地时四个 AP
   ITD 实测 442 样本（设计 441）、高频/低频馈入比 0.290（头部遮挡 ILD 成立）、
   level=0 时逐样本透传。
 
+### 23. 配置表与展示列表要同源，横向容器要么能滚要么会静默裁掉
+
+v1.6.0 的两个"HIFI 不见了 / 预设少几个"其实都是同一类问题：数据加上了，但界面拿不到。
+
+- **`AudioFx.CURVES` 与 `presetNames` 是两份手工同步的列表**：HIFI 只写进了曲线表，
+  没进 `presetNames`，而界面是按 `presetNames` 渲染的，结果就是"加了但看不见"。
+  现在 `tools/test_player_manifest.py` 直接解析源码比对两者的键集合，不一致就 FAIL。
+- **预设行原本是普通横向 `LinearLayout`**：9 个 chip 总宽超过屏宽后直接被裁，
+  且没有滚动能力，用户看到的是"播客"右边截断、后面的档位永远出不来。
+  现改为 `HorizontalScrollView` 包裹（预设与自定义档位各一处）。
+
+> 静态检查已经盯住这两点（`presetNames matches CURVES`、`preset row scrollable`）。
+> 通用做法是：**展示用的列表要么从数据源派生，要么加一致性断言**；
+> 任何横向排布在窄屏上都要么可滚动要么可换行，否则内容就是不存在。
+
 > 通用教训：单位换算（毫赫、毫贝）、递推极点位置、通道对应关系这三类错误
 > **既不报错也不崩溃，只会让功能静默地不存在**。能静态检查的一律钉进
 > `tools/test_player_manifest.py`（现 57 项），不能静态检查的写数值仿真跑信号，
@@ -638,8 +674,10 @@ v1.5.9 的通知策略反转（原因见第 21 条更正）。落地时四个 AP
    都带反射，开之前必须补 keep 规则并逐项回归，不能顺手打开。
 5. **应用内更新会被厂商 ROM 拦**：vivo/iQOO 的纯净模式、小米的包校验都可能对非商店安装包弹风险提示
    或直接拦下载。代码只能把你送到系统的「安装未知应用」授权页，绕不过厂商策略。
-6. **通知栏进度线由系统绘制**：见第五节第 21、22 条。本版已打开会话周期位置上报并内联封面，
-   但是否给出可拖滑条仍取决于 ROM 的媒体卡片实现；App 内播放页的进度条始终可精确拖拽。
+6. **通知栏能显示什么取决于 ROM 肯不肯用自绘视图**：见第五节第 21—23 条。v1.6.0 同时铺自绘内容视图
+   （进度线、±15 秒、封面位图）与 `MediaStyle` 会话 token（锁屏、系统媒体控制），
+   但 OriginOS 等定制系统仍可能忽略自绘层；此时通知会退回最简卡片。
+   精确拖拽始终可在 App 内播放页的进度条完成。
 10. **音效频段数取决于引擎**：`DynamicsProcessing` 可用时固定 15 段；只有它不可用时才退回系统
    `Equalizer`（段数由厂商决定，本机 5 段）。界面状态行会显示实际生效的引擎，避免误判。
 7. **历史音频没有封面**：v1.5.6 之前转换的文件没保存源链接与封面地址，无法回溯。
