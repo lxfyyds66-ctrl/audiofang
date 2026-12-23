@@ -79,23 +79,22 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     private fun build(p: Player): Notification {
         val meta = p.currentMediaItem?.mediaMetadata
         val title = meta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "音频坊"
-        val dur = if (p.duration > 0) p.duration else 0L
+        // player.duration 可能是 C.TIME_UNSET(-1)。上一版 dur<=0 时把进度直接归零、
+        // 量程退回 100，表现就是"进度条永远不动"。这里三级兜底取时长。
+        var dur = p.duration
+        if (dur <= 0) dur = p.contentDuration   // 不可跳转内容时为 CONTENT_DURATION_UNSET(-1)
+        if (dur <= 0) dur = meta?.durationMs ?: -1L
+        if (dur <= 0) dur = 0L
         val pos = p.currentPosition.coerceAtLeast(0L)
         val timeText = if (dur > 0)
             AudioLibrary.clockText(pos) + " / " + AudioLibrary.clockText(dur)
         else AudioLibrary.clockText(pos)
 
+        // 自绘区只留时间与 ±15 秒文字按钮：把 ProgressBar 画在 RemoteViews 里时，
+        // 部分 ROM 重投通知也不刷新它，看起来就是死的；进度改由平台字段交给系统渲染
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
-            setTextViewText(R.id.notifTitle, title)
             setTextViewText(R.id.notifTime, timeText)
-            setInt(R.id.notifProgress, "setMax", if (dur > 0) dur.toInt() else 100)
-            setInt(R.id.notifProgress, "setProgress",
-                if (dur > 0) minOf(pos, dur).toInt() else 0)
-            setImageViewResource(R.id.notifPlay, if (p.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
             setOnClickPendingIntent(R.id.notifRewind, pi(AudioPlayerService.ACTION_REWIND, 31))
-            setOnClickPendingIntent(R.id.notifPrev, pi(AudioPlayerService.ACTION_PREV, 32))
-            setOnClickPendingIntent(R.id.notifPlay, pi(AudioPlayerService.ACTION_TOGGLE, 33))
-            setOnClickPendingIntent(R.id.notifNext, pi(AudioPlayerService.ACTION_NEXT, 34))
             setOnClickPendingIntent(R.id.notifForward, pi(AudioPlayerService.ACTION_FASTFORWARD, 35))
         }
 
@@ -107,7 +106,13 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .setSmallIcon(R.drawable.ic_stat_audio)
             .setContentTitle(title)
             .setContentText(timeText)
+            // 副标题带位置，作为"通知到底有没有被重投"的可观测证据
+            .setSubText(if (p.isPlaying) "播放中 · " + timeText else "已暂停 · " + timeText)
             .setStyle(style)
+            // 平台级进度：由系统渲染，随通知重投更新
+            .setProgress(if (dur > 0) dur.toInt() else 0,
+                         if (dur > 0) minOf(pos, dur).toInt() else 0, false)
+            .setShowWhen(true)
             .setCustomContentView(views)
             .setCustomBigContentView(views)
             .addAction(R.drawable.ic_rewind15, "后退 15 秒", pi(AudioPlayerService.ACTION_REWIND, 31))

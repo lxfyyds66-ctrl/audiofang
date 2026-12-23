@@ -1,98 +1,190 @@
 package com.audiofang.app
 
 import android.content.Context
+import android.media.audiofx.DynamicsProcessing
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.ln
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * 音效总控。
+ * 音效：均衡器走 DynamicsProcessing（API 28+，本工程 minSdk 29），空间感走软件 crossfeed。
  *
- * v1.6.1 起全部走自研软件处理链：
- * - 均衡器 = [EqAudioProcessor]（10 段 RBJ peaking，中心频率与增益范围由本类定义）
- * - 空间感 = [BinauralAudioProcessor]（crossfeed 双耳渲染）
+ * v1.6.2 的两个关键改变（都是被前几轮的误判逼出来的）：
  *
- * 不再使用 DynamicsProcessing / Equalizer / BassBoost / Virtualizer：
- * v1.6.0 实测这些厂商实现会"构造成功但毫无作用"，界面还显示"已生效"，属于最难排查的一类问题。
+ * 1) 不再手写双二阶，按用户要求换成系统 DynamicsProcessing 的 PreEq 阶段。
  *
- * 所有效果只作用于本应用播放时的听感，不会修改已导出的音频文件。
+ * 2) 加"自检回读"，因为上一版我误判过一次：`Config.Builder` 那个 9 参构造在
+ *    Android 官方文档与 .NET/Xamarin 映射里的参数名不一致（前者第 5 位是 useEq，
+ *    后者第 3 位是 preEqInUse），而我只传了构造参数、又把增益写进 PreEq，
+ *    结果"创建成功但没进架构"，我还错怪成厂商实现假生效。
+ *    现在改成：先用 Builder 起个壳，再用**参数含义唯一的 Channel 构造**
+ *    `Channel(inputGain, preEqInUse, preEqBandCount, mbcInUse, mbcBandCount,
+ *              postEqInUse, postEqBandCount, limiterInUse)`
+ *    显式声明架构，写完增益后**回读** band 的 gain 与段数，把结论显示在界面上。
+ *    生效与否从此由设备自证，不再靠"没抛异常"推断。
  */
 object AudioFx {
+    private const val TAG = "AudioFx"
 
-    /** 可调增益范围（dB）。软件实现，不必迁就厂商给的 bandLevelRange。 */
-    private const val GAIN_LO = -12f
-    private const val GAIN_HI = 12f
+    /** 段数从多到少试探，取设备接受的第一个 */
+    private val CANDIDATES = listOf(
+        15 to floatArrayOf(25f, 40f, 63f, 100f, 160f, 250f, 400f, 630f,
+            1000f, 1600f, 2500f, 4000f, 6300f, 10000f, 16000f),
+        10 to floatArrayOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f),
+        5 to floatArrayOf(63f, 250f, 1000f, 4000f, 16000f)
+    )
+
+    private const val GAIN_LO = -24f
+    private const val GAIN_HI = 24f
 
     data class Profile(
         val name: String,
         val gains: FloatArray,
-        val bass: Int,          // 已停用，仅为兼容旧存档保留
+        val bass: Int,          // 已停用，仅为兼容旧存档
         val surround: Int
     )
 
-    val engineLabel: String = "软件参量均衡器 ${Eq.FREQS.size} 段 + 双耳渲染"
+    private var dp: DynamicsProcessing? = null
+    private var freqs: FloatArray = FloatArray(0)
+    private var sessionId = 0
 
-    fun supported(): Boolean = true
-    fun bandCount(): Int = Eq.FREQS.size
+    /** 自检结论，直接显示在界面上；不要再用"没报错"当生效证据 */
+    var selfCheck: String = "未初始化"
+        private set
 
-    fun bandLabels(): List<String> = Eq.FREQS.map { hz ->
-        if (hz >= 1000f) String.format("%.1fk", hz / 1000f) else hz.toString().removeSuffix(".0")
-    }
+    val engineLabel: String
+        get() = if (dp == null) "DynamicsProcessing 不可用（$selfCheck）"
+        else "DynamicsProcessing PreEq ${freqs.size} 段｜$selfCheck"
 
+    fun supported(): Boolean = dp != null
+    fun bandCount(): Int = freqs.size
     fun levelRangeDb(): Pair<Float, Float> = GAIN_LO to GAIN_HI
 
-    /** 保留旧签名：软件链不需要 audioSessionId，这里只负责把当前档位推进去。 */
-    fun attach(@Suppress("UNUSED_PARAMETER") sessionId: Int) {
+    fun bandLabels(): List<String> = freqs.map { hz ->
+        if (hz >= 1000f) String.format("%.1fk", hz / 1000f)
+        else hz.toString().removeSuffix(".0")
+    }
+
+    fun attach(id: Int) {
+        if (id == 0) {
+            selfCheck = "audioSessionId=0（播放器还没建 AudioTrack）"
+            return
+        }
+        if (id == sessionId && dp != null) {
+            apply(current())
+            return
+        }
+        release()
+        sessionId = id
+        for ((n, f) in CANDIDATES) {
+            val d = openDp(id, n) ?: continue
+            dp = d
+            freqs = f
+            break
+        }
         apply(current())
     }
 
+    private fun openDp(id: Int, bands: Int): DynamicsProcessing? = runCatching {
+        val builder = DynamicsProcessing.Config.Builder(
+            // variant, channelCountInput, useInputFader, channelCountOutput,
+            // 后面三位在不同文档里语义不一致，所以这里全部给 false，架构交给 Channel 决定
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+            2, false, 2, false, 0, false, 0, false
+        )
+        // Channel 的 8 个参数含义唯一：inputGain, preEqInUse, preEqBandCount,
+        // mbcInUse, mbcBandCount, postEqInUse, postEqBandCount, limiterInUse
+        builder.setAllChannelsTo(
+            DynamicsProcessing.Channel(0f, true, bands, false, 0, false, 0, false)
+        )
+        val cfg = builder.build()
+        val d = DynamicsProcessing(0, id, cfg)
+        d.enabled = true
+        val c = d.config
+        val okArch = c.isPreEqInUse && c.preEqBandCount == bands
+        selfCheck = if (okArch) "架构确认 PreEq ${c.preEqBandCount} 段"
+        else "架构异常 preEqInUse=${c.isPreEqInUse} bands=${c.preEqBandCount}"
+        if (!okArch) {
+            d.release()
+            return@runCatching null
+        }
+        d
+    }.onFailure {
+        Log.w(TAG, "DP($bands bands) unavailable: ${it.message}")
+        selfCheck = "创建失败：" + (it.message ?: it.javaClass.simpleName)
+    }.getOrNull()
+
     fun release() {
-        Eq.update(FloatArray(Eq.FREQS.size))
+        runCatching { dp?.release() }
+        dp = null
+        freqs = FloatArray(0)
+        sessionId = 0
+        selfCheck = "未初始化"
         Binaural.level = 0
     }
 
     fun apply(p: Profile) {
-        Eq.update(p.gains)
+        val d = dp
+        if (d == null) {
+            Binaural.level = p.surround.coerceIn(0, 1000)
+            return
+        }
+        val n = freqs.size
+        runCatching {
+            val eq = DynamicsProcessing.Eq(true, true, n)
+            for (i in 0 until n) {
+                eq.setBand(i, DynamicsProcessing.EqBand(true, freqs[i], p.gains.getOrElse(i) { 0f }))
+            }
+            d.setPreEqAllChannelsTo(eq)
+        }.onFailure {
+            selfCheck = "写入 PreEq 失败：" + (it.message ?: it.javaClass.simpleName)
+            return@apply
+        }
+        // 回读校验：拿一段非零增益比回来，证明系统真的接受了
+        runCatching {
+            val probe = (0 until n).firstOrNull { p.gains.getOrElse(it) { 0f } != 0f } ?: 0
+            val want = p.gains.getOrElse(probe) { 0f }
+            val got = d.getPreEqBandByChannelIndex(0, probe).gain
+            selfCheck = "PreEq ${n} 段｜回读 b$probe 期望%+.1f 实得%+.1f".format(want, got) +
+                    if (kotlin.math.abs(got - want) < 0.5f) " ✓" else " ✗未生效"
+        }.onFailure {
+            selfCheck = "回读失败：" + (it.message ?: it.javaClass.simpleName)
+        }
         Binaural.level = p.surround.coerceIn(0, 1000)
     }
 
     // ---------------- 预设 ----------------
 
-    /** 频点曲线：(Hz, dB)，按 log2 插值到 10 段中心频率。 */
     private val CURVES: Map<String, Array<FloatArray>> = mapOf(
         "原声" to arrayOf(f(20f, 0f), f(100f, 0f), f(1000f, 0f), f(8000f, 0f), f(16000f, 0f)),
         "人声增强" to arrayOf(f(60f, -2f), f(200f, 1f), f(800f, 4f), f(2500f, 4f), f(6000f, 1f), f(14000f, -1f)),
-        "低音强化" to arrayOf(f(40f, 7f), f(100f, 5f), f(300f, 1f), f(1500f, -1f), f(6000f, -2f), f(15000f, -2f)),
-        "古典" to arrayOf(f(60f, 2f), f(250f, 1f), f(1000f, 0f), f(4000f, 2f), f(12000f, 2f)),
-        "播客" to arrayOf(f(80f, -4f), f(300f, -1f), f(1200f, 4f), f(3500f, 3f), f(10000f, -3f)),
-        "摇滚" to arrayOf(f(60f, 4f), f(250f, -1f), f(1000f, 1f), f(4000f, 3f), f(12000f, 3f)),
+        "低音强化" to arrayOf(f(40f, 8f), f(100f, 6f), f(300f, 1f), f(1500f, -1f), f(6000f, -3f), f(15000f, -3f)),
+        "古典" to arrayOf(f(60f, 3f), f(250f, 1f), f(1000f, 0f), f(4000f, 2f), f(12000f, 3f)),
+        "播客" to arrayOf(f(80f, -6f), f(300f, -1f), f(1200f, 5f), f(3500f, 3f), f(10000f, -4f)),
+        "摇滚" to arrayOf(f(60f, 5f), f(250f, -1f), f(1000f, 1f), f(4000f, 4f), f(12000f, 3f)),
         "夜听" to arrayOf(f(60f, -2f), f(300f, 2f), f(1200f, 3f), f(4000f, 0f), f(12000f, -4f)),
-        "现场" to arrayOf(f(50f, 3f), f(200f, 2f), f(800f, 0f), f(3000f, 2f), f(9000f, 3f), f(16000f, 2f)),
-        // HIFI：按公开报道的 Harman 2019 入耳目标参数（105Hz 以下 +6.4dB 低架、
-        // 2.5kHz 以上 -1.4dB 高架）在 10 段中心频率上取样。
-        // 仿真实测合成响应：40Hz +8.2dB、105Hz +6.1dB、1kHz +0.2dB、16kHz -1.5dB。
-        // 属工程近似，不是厂商公布的逐点数据。
+        "现场" to arrayOf(f(50f, 4f), f(200f, 2f), f(800f, 0f), f(3000f, 2f), f(9000f, 3f), f(16000f, 2f)),
+        // HIFI：公开报道的 Harman 2019 入耳目标（105Hz 以下约 +6.4dB 低架、
+        // 2.5kHz 以上约 -1.4dB 高架）。按中心频率取样，属工程近似。
         "HIFI" to arrayOf(f(31.5f, 6.4f), f(63f, 6.0f), f(125f, 3.2f), f(250f, 1.0f),
             f(500f, 0.0f), f(1000f, 0.0f), f(2000f, 0.2f), f(4000f, 0.0f),
             f(8000f, -0.6f), f(16000f, -1.4f))
     )
 
-    // 这个列表必须与 CURVES 的键完全一致：v1.6.0 就是 HIFI 写进了 CURVES 却没进这里，
-    // 界面上按 presetNames 渲染，结果"加了但看不见"。测试已钉住两者一致。
+    // 必须与 CURVES 键一致，否则界面上"加了但看不见"
     val presetNames: List<String>
         get() = listOf("原声", "人声增强", "低音强化", "古典", "播客", "摇滚", "夜听", "现场", "HIFI")
 
     private fun f(hz: Float, db: Float) = floatArrayOf(hz, db)
 
     private fun curveToBands(curve: Array<FloatArray>): FloatArray {
-        val n = Eq.FREQS.size
-        return (0 until n).map { i ->
-            interp(curve, Eq.FREQS[i]).coerceIn(GAIN_LO, GAIN_HI)
-        }.toFloatArray()
+        val n = freqs.size
+        if (n == 0) return FloatArray(0)
+        return (0 until n).map { i -> interp(curve, freqs[i]).coerceIn(GAIN_LO, GAIN_HI) }.toFloatArray()
     }
 
     private fun interp(curve: Array<FloatArray>, hz: Float): Float {
@@ -164,6 +256,14 @@ object AudioFx {
 
     fun select(name: String) {
         Prefs.soundActive = name
+        apply(current())
+    }
+
+    /** 供界面重新跑一次自检（改完档位想看回读结果时用） */
+    fun recheck() {
+        if (dp == null && sessionId != 0) openDp(sessionId, CANDIDATES[0].first)?.let {
+            dp = it; freqs = CANDIDATES[0].second
+        }
         apply(current())
     }
 }

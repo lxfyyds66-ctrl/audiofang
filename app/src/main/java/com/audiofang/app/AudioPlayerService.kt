@@ -47,6 +47,8 @@ import com.google.common.util.concurrent.ListenableFuture
  */
 class AudioPlayerService : MediaSessionService() {
     private var session: MediaSession? = null
+    /** audioSessionId 只在 ExoPlayer 上有，MediaSession.getPlayer() 返回的是 Player */
+    private var exo: ExoPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var notifier: AudioNotifier
 
@@ -66,6 +68,12 @@ class AudioPlayerService : MediaSessionService() {
             handler.removeCallbacks(ticker)
             // 暂停也要立刻刷一次，否则按钮停在播放态、进度停在旧位置
             handler.post(ticker)
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            // 首次 onCreate 时 AudioTrack 可能还没建，此时 audioSessionId 为 0，
+            // 挂错会话就是"效果器建了但完全没作用"，所以这里补挂（attach 幂等）
+            exo?.let { AudioFx.attach(it.audioSessionId) }
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
@@ -165,9 +173,9 @@ class AudioPlayerService : MediaSessionService() {
                         eventHandler,
                         eventListener,
                         AudioCapabilities.getCapabilities(context),
-                        // 顺序：先均衡后空间渲染。两者都是自研软件处理器，
-                        // 不再依赖厂商效果器（1.6.0 实测 DP 构造成功但完全不出声变化）
-                        Eq.processor, Binaural.processor
+                        // 均衡器改用 DynamicsProcessing（挂在 audioSession 上，不在这条链里），
+                        // 音频链只保留自研 crossfeed
+                        Binaural.processor
                     )
                 )
             }
@@ -176,12 +184,15 @@ class AudioPlayerService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        exo = player
         session = MediaSession.Builder(this, player)
             .setBitmapLoader(CoverBitmapLoader(applicationContext))
             .setCallback(callback)
             .setPeriodicPositionUpdateEnabled(true)
             .setCustomLayout(buildButtons())
             .build()
+        // ExoPlayer 的 audioSessionId 要等 AudioTrack 建好才有效，首次可能是 0，
+        // 挂错会话就是"效果器建了但完全没作用"，所以状态变化时再补挂一次（attach 幂等）
         AudioFx.attach(player.audioSessionId)
         player.addListener(listener)
         // 自绘通知层：OriginOS 只在这层存在时才画出进度线与自定义按钮，
@@ -212,6 +223,7 @@ class AudioPlayerService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        exo = null
         runCatching { unregisterReceiver(commands) }
         session?.player?.removeListener(listener)
         session?.release()

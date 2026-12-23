@@ -75,6 +75,7 @@ class SoundActivity : AppCompatActivity() {
         acts.addView(actionButton("保存为自定义", 0f) { saveAs() })
         acts.addView(actionButton("恢复原声", 8f) { AudioFx.select("原声"); render() })
         acts.addView(actionButton("全部归零", 8f) { zeroBands() })
+        acts.addView(actionButton("自检", 8f) { AudioFx.recheck(); render() })
         col.addView(acts)
 
         col.addView(text("已保存的自定义档位（长按可重命名/删除，可左右滑动）", 14f, true, top = 16, bottom = 6))
@@ -105,7 +106,7 @@ class SoundActivity : AppCompatActivity() {
             bandValueLabels.clear()
         } else {
             val (lo, hi) = AudioFx.levelRangeDb()
-            status.text = "${AudioFx.engineLabel}｜${n} 段，每段 ${lo.toInt()}dB ~ +${hi.toInt()}dB｜当前生效：「${Prefs.soundActive}」"
+            status.text = "${AudioFx.engineLabel}｜每段 ${lo.toInt()}dB ~ +${hi.toInt()}dB｜当前「${Prefs.soundActive}」\n自检：${AudioFx.selfCheck}"
             ensureBands()
             syncBandValues()
         }
