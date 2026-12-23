@@ -61,6 +61,47 @@ object CoverStore {
         }.onFailure { Log.w(TAG, "cover save failed: ${it.message}") }.getOrDefault(false)
     }
 
+    /**
+     * 通知/锁屏用的封面字节。
+     *
+     * 内联进 metadata 就不存在跨进程读 URI 的权限问题。这里再压一遍到最长边 256、
+     * JPEG 质量 70，典型体积 10~20KB —— 平台 metadata 是走 Binder 传的，
+     * 直接塞原图有超出事务大小的风险。
+     */
+    fun artworkBytes(ctx: Context, key: String): ByteArray? {
+        val f = fileFor(ctx, key)
+        if (!f.exists() || f.length() <= 0) return null
+        return runCatching {
+            val src = BitmapFactory.decodeFile(f.path) ?: return null
+            val scaled = if (maxOf(src.width, src.height) <= 256) src
+            else {
+                val r = 256f / maxOf(src.width, src.height)
+                Bitmap.createScaledBitmap(
+                    src, (src.width * r).toInt().coerceAtLeast(1),
+                    (src.height * r).toInt().coerceAtLeast(1), true
+                ).also { if (it !== src) src.recycle() }
+            }
+            val out = java.io.ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+            scaled.recycle()
+            out.toByteArray()
+        }.getOrNull()
+    }
+
+    /**
+     * 给媒体元数据用的 URI。必须是 content://：
+     * 通知与锁屏由 system_server 渲染，它没有权限打开本应用私有目录的 file:// 路径。
+     */
+    fun contentUri(ctx: Context, key: String): Uri? {
+        val f = fileFor(ctx, key)
+        if (!f.exists() || f.length() <= 0) return null
+        return runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                ctx, ctx.packageName + ".fileprovider", f
+            )
+        }.getOrNull()
+    }
+
     fun localUri(ctx: Context, key: String): Uri? {
         val f = fileFor(ctx, key)
         return if (f.exists() && f.length() > 0) Uri.fromFile(f) else null

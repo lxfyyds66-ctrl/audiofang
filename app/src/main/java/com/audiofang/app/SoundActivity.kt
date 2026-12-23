@@ -27,7 +27,6 @@ class SoundActivity : AppCompatActivity() {
     private lateinit var bandsBox: LinearLayout
     private lateinit var presetsBox: LinearLayout
     private lateinit var customBox: LinearLayout
-    private lateinit var bassBar: SeekBar
     private lateinit var surroundBar: SeekBar
     private var bandBars = ArrayList<SeekBar>()
     private var bandValueLabels = ArrayList<TextView>()
@@ -58,12 +57,10 @@ class SoundActivity : AppCompatActivity() {
         bandsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(bandsBox)
 
-        col.addView(text("低音增强", 14f, true, top = 12, bottom = 2))
-        bassBar = makeSeek(1000) { applyEdits() }
-        col.addView(bassBar)
-        col.addView(text("空间环绕", 14f, true, top = 10, bottom = 2))
+        col.addView(text("空间感（双耳渲染，无混响拖尾）", 14f, true, top = 12, bottom = 2))
         surroundBar = makeSeek(1000) { applyEdits() }
         col.addView(surroundBar)
+        col.addView(text("拉高即增强头外声像，0 为完全旁通（信号按字节原样输出）。", 12f, false, top = 2))
 
         val acts = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -93,20 +90,19 @@ class SoundActivity : AppCompatActivity() {
     private fun render() {
         val n = AudioFx.bandCount()
         if (!AudioFx.supported() || n == 0) {
-            status.text = "本机系统均衡器不可用，音效调节不会生效（已保持原声）。"
+            status.text = "本机无可用的均衡器实现（${AudioFx.engineLabel}），音效不会生效。"
             bandsBox.removeAllViews()
             bandBars.clear()
             bandValueLabels.clear()
         } else {
             val (lo, hi) = AudioFx.levelRangeDb()
-            status.text = "系统均衡器 ${n} 段，每段 ${lo.toInt()}dB ~ +${hi.toInt()}dB｜当前生效：「${Prefs.soundActive}」"
+            status.text = "${AudioFx.engineLabel}｜${n} 段，每段 ${lo.toInt()}dB ~ +${hi.toInt()}dB｜当前生效：「${Prefs.soundActive}」"
             ensureBands()
             syncBandValues()
         }
         renderPresets()
         renderCustom()
         val cur = AudioFx.current()
-        bassBar.progress = cur.bass
         surroundBar.progress = cur.surround
     }
 
@@ -179,7 +175,6 @@ class SoundActivity : AppCompatActivity() {
 
     private fun zeroBands() {
         bandBars.forEach { it.progress = pctOf(0f, AudioFx.levelRangeDb().first, AudioFx.levelRangeDb().second) }
-        bassBar.progress = 0
         surroundBar.progress = 0
         applyEdits()
     }
@@ -187,7 +182,7 @@ class SoundActivity : AppCompatActivity() {
     private fun collect(): AudioFx.Profile {
         val (lo, hi) = AudioFx.levelRangeDb()
         val gains = FloatArray(bandBars.size) { i -> gainOf(bandBars[i].progress, lo, hi) }
-        return AudioFx.build(Prefs.soundActive, gains, bassBar.progress, surroundBar.progress)
+        return AudioFx.build(Prefs.soundActive, gains, 0, surroundBar.progress)
     }
 
     private fun pctOf(db: Float, lo: Float, hi: Float): Int =

@@ -1,9 +1,7 @@
 package com.audiofang.app
 
 import android.content.Context
-import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.EnvironmentalReverb
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
 import android.util.Log
@@ -37,6 +35,7 @@ import kotlin.math.sqrt
  * 所有效果只作用于本应用播放，不改动已导出的音频文件。
  */
 object AudioFx {
+    /** 供服务侧读取/写入当前空间感强度（0..1000） */
     private const val TAG = "AudioFx"
 
     /** DP 分支用固定的 15 段中心频率（Hz） */
@@ -49,15 +48,13 @@ object AudioFx {
     data class Profile(
         val name: String,
         val gains: FloatArray,
-        val bass: Int,
+        val bass: Int,       // 已停用：低音增强从界面移除，仅保留字段兼容旧存档
         val surround: Int
     )
 
     private var dp: DynamicsProcessing? = null
     private var eqLegacy: Equalizer? = null
-    private var bassFx: BassBoost? = null
     private var virtFx: Virtualizer? = null
-    private var reverbFx: EnvironmentalReverb? = null
     private var sessionId = 0
 
     /** 当前生效引擎的说明，直接显示在界面上 */
@@ -113,12 +110,10 @@ object AudioFx {
         engineLabel = if (dp != null) "DynamicsProcessing 预均衡 ${DP_FREQS.size} 段"
         else if (eqLegacy != null) "系统均衡器 ${bandCount()} 段"
         else "本机无可用的均衡器实现"
-        bassFx = runCatching { BassBoost(0, id).apply { enabled = true } }
-            .onFailure { Log.w(TAG, "BassBoost unavailable: ${it.message}") }.getOrNull()
         virtFx = runCatching { Virtualizer(0, id).apply { enabled = true } }
             .onFailure { Log.w(TAG, "Virtualizer unavailable: ${it.message}") }.getOrNull()
-        reverbFx = runCatching { EnvironmentalReverb(0, id).apply { enabled = true } }
-            .onFailure { Log.w(TAG, "Reverb unavailable: ${it.message}") }.getOrNull()
+        // 双耳渲染器由服务在创建播放器时装配，这里只负责把强度推给它
+        Binaural.level = current().surround
         apply(current())
     }
 
@@ -144,9 +139,7 @@ object AudioFx {
     fun release() {
         runCatching { dp?.release() }; dp = null
         runCatching { eqLegacy?.release() }; eqLegacy = null
-        runCatching { bassFx?.release() }; bassFx = null
         runCatching { virtFx?.release() }; virtFx = null
-        runCatching { reverbFx?.release() }; reverbFx = null
         sessionId = 0
         engineLabel = "未初始化"
     }
@@ -171,33 +164,19 @@ object AudioFx {
                 }
             }
         }
-        runCatching { bassFx?.setStrength(p.bass.toShort()) }
         applySpace(p.surround)
     }
 
     /**
-     * 空间感 = Virtualizer + 混响一起推。
-     * surround 0..1000，按 OpenSL 取值范围映射：
-     * roomLevel / reverbLevel 单位毫贝(mB)，衰减时间单位毫秒，延迟单位毫秒。
+     * 空间感强度 0..1000。
+     *
+     * 主路径是自研的 [BinauralAudioProcessor]（crossfeed，无拖尾），
+     * Virtualizer 仅在设备真正支持强度控制时作为轻微叠加，避免与 crossfeed 相互染色。
      */
     private fun applySpace(surround: Int) {
         val s = surround.coerceIn(0, 1000)
-        runCatching { virtFx?.setStrength(s.toShort()) }
-        val rv = reverbFx ?: return
-        runCatching {
-            if (s == 0) { rv.enabled = false; return }
-            rv.enabled = true
-            rv.setRoomLevel((-1000 + s / 4).toShort())        // 房间本体衰减
-            rv.setRoomHFLevel((-800 + s / 6).toShort())        // 高频衰减更少，听起来更"敞"
-            rv.setDecayTime(1200 + s * 4)                      // 1.2s ~ 5.2s
-            rv.setDecayHFRatio((700 + s / 4).toShort())
-            rv.setReflectionsLevel((-1200 + s / 3).toShort())
-            rv.setReflectionsDelay((20 + s / 40).toInt())
-            rv.setReverbLevel((-600 + s / 3).toShort())        // 后期混响抬升，空间感主力
-            rv.setReverbDelay((40 + s / 50).toInt())
-            rv.setDiffusion((12000 - s / 2).toShort())
-            rv.setDensity((8000 - s / 2).toShort())
-        }.onFailure { Log.w(TAG, "reverb apply failed: ${it.message}") }
+        Binaural.level = s
+        runCatching { virtFx?.setStrength((s / 3).toShort()) }
     }
 
     // ---------------- 预设与自定义 ----------------
@@ -211,7 +190,14 @@ object AudioFx {
         "播客" to arrayOf(f(80f, -4f), f(300f, -1f), f(1200f, 4f), f(3500f, 3f), f(10000f, -3f)),
         "摇滚" to arrayOf(f(60f, 4f), f(250f, -1f), f(1000f, 1f), f(4000f, 3f), f(12000f, 3f)),
         "夜听" to arrayOf(f(60f, -2f), f(300f, 2f), f(1200f, 3f), f(4000f, 0f), f(12000f, -4f)),
-        "现场" to arrayOf(f(50f, 3f), f(200f, 2f), f(800f, 0f), f(3000f, 2f), f(9000f, 3f), f(16000f, 2f))
+        "现场" to arrayOf(f(50f, 3f), f(200f, 2f), f(800f, 0f), f(3000f, 2f), f(9000f, 3f), f(16000f, 2f)),
+        // HIFI：按公开报道的 Harman 2019 入耳目标参数生成的近似离散曲线
+        // （105Hz 以下 +6.4dB 低架、2.5kHz 以上 -1.4dB 高架，中频保持平坦）。
+        // 注意：官方目标是一条连续测量曲线，这里按频段中心频率取样，属工程近似，
+        // 不是厂商公布的逐点数据。
+        "HIFI" to arrayOf(f(25f, 6.4f), f(63f, 6.0f), f(125f, 3.2f), f(250f, 1.0f),
+            f(500f, 0.0f), f(1000f, 0.0f), f(2000f, 0.2f), f(4000f, 0.0f),
+            f(8000f, -0.6f), f(16000f, -1.4f))
     )
 
     val presetNames: List<String>

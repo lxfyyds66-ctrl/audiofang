@@ -10,4 +10,8 @@
     <cache-path
         name="updates"
         path="update/" />
+    <!-- 封面给系统渲染媒体卡片用，必须是 content:// 才能被 system_server 读到 -->
+    <cache-path
+        name="covers"
+        path="covers/" />
 </paths>

@@ -4,30 +4,50 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * 后台播放服务。
  *
- * 选 MediaSessionService 而不是自己包 MediaPlayer，是为了把音频焦点、becomingNoisy、
- * 锁屏与蓝牙的 MediaSession 控制交给框架。但通知栏这张卡片 v1.5.6 起改为自己画
- * （见 [AudioNotifier]）：实测 Media3 默认通知在 OriginOS 上既不显示封面也没有进度线，
- * 而 media3-session 整个 jar 里没有任何 ProgressStyle/setProgress/ProgressBar 引用，
- * 说明默认实现压根没画。这里保留 MediaSession（锁屏与系统媒体控制照旧走会话），
- * 只把通知的呈现换成自定义 RemoteViews，并每秒推一次进度。
+ * v1.5.9 把通知栏改回交给 Media3 默认 provider，原因是 v1.5.7/1.5.8 的自绘路线方向错了：
+ * 别的音乐应用能在通知里拖动进度，靠的是系统媒体卡片 —— 那条滑条由 SystemUI 根据
+ * MediaSession 上报的 PlaybackState 绘制，应用自绘的 RemoteViews 反而会被 ROM 忽略
+ * （用户截图里 v1.5.8 只剩一组按钮、进度条死在 0:00，就是自绘层被丢弃、
+ * 而会话位置又没周期上报的结果）。
+ *
+ * 因此本版做三件事：
+ * 1) setPeriodicPositionUpdateEnabled(true)：让系统卡片拿到周期位置，进度才会走、才会可拖；
+ * 2) 封面以内联 artworkData 传（见 PlayerPage），不依赖 URI 跨进程权限；
+ * 3) ±15 秒通过 setCustomLayout 的自定义 SessionCommand 注入系统卡片，
+ *    命令回调挂在 MediaSession.Callback 上（MediaSessionService 本身没有 onCustomCommand）。
+ *
+ * 音频链路上用 DefaultRenderersFactory 子类把 [BinauralAudioProcessor] 挂进
+ * MediaCodecAudioRenderer，实现不靠混响的双耳渲染。
  */
 class AudioPlayerService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var notifier: AudioNotifier
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -40,76 +60,136 @@ class AudioPlayerService : MediaSessionService() {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             handler.removeCallbacks(ticker)
-            if (isPlaying) handler.post(ticker) else session?.let { onUpdateNotification(it) }
+            if (isPlaying) handler.post(ticker)
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             session?.let { onUpdateNotification(it) }
         }
-
-        override fun onEvents(player: Player, events: Player.Events) {
-            if (events.containsAny(
-                    Player.EVENT_POSITION_DISCONTINUITY,
-                    Player.EVENT_MEDIA_ITEM_TRANSITION,
-                    Player.EVENT_IS_PLAYING_CHANGED
-                )
-            ) {
-                session?.let { onUpdateNotification(it) }
-            }
-        }
     }
 
-    /** 通知上三个按钮走应用内广播，不依赖厂商系统对媒体动作的实现。 */
+    /** 自绘时代遗留的应用内广播按钮，仍保留以兼容通知上的旧点击区。 */
     private val commands = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val p = session?.player ?: return
             when (intent?.action) {
-                AudioNotifier.ACTION_PREV -> p.seekToPrevious()
-                AudioNotifier.ACTION_NEXT -> p.seekToNext()
-                AudioNotifier.ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
-                AudioNotifier.ACTION_SEEK -> {
-                    // RemoteViews 派发不了拖动事件，只能按分区点按定位
-                    val zone = intent.getIntExtra(AudioNotifier.EXTRA_ZONE, -1)
-                    val dur = p.duration
-                    if (zone in 0 until AudioNotifier.ZONES && dur > 0) {
-                        val target = (dur * (zone + 0.5f) / AudioNotifier.ZONES).toLong()
-                        runCatching { p.seekTo(target.coerceIn(0L, dur - 1)) }
-                        handler.removeCallbacks(ticker)
-                        handler.post(ticker)
-                    }
-                }
+                ACTION_PREV -> p.seekToPrevious()
+                ACTION_NEXT -> p.seekToNext()
+                ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
+                ACTION_REWIND -> seekBy(p, -15_000L)
+                ACTION_FASTFORWARD -> seekBy(p, 15_000L)
             }
+        }
+    }
+
+    private fun seekBy(p: Player, deltaMs: Long) {
+        val dur = p.duration
+        val target = (p.currentPosition + deltaMs).coerceAtLeast(0L)
+        runCatching { p.seekTo(if (dur > 0) minOf(target, dur - 1) else target) }
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    /**
+     * 系统卡片上的按钮顺序：后退15 / 上一曲 / 播放暂停 / 下一曲 / 前进15。
+     * ±15 秒 Player 没有对应标准命令，必须是自定义 SessionCommand。
+     */
+    private fun buildButtons(): List<CommandButton> = listOf(
+        CommandButton.Builder()
+            .setDisplayName("后退 15 秒")
+            .setIconResId(R.drawable.ic_rewind15)
+            .setSessionCommand(SessionCommand(ACTION_REWIND, Bundle()))
+            .build(),
+        CommandButton.Builder()
+            .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .setDisplayName("上一曲")
+            .build(),
+        CommandButton.Builder()
+            .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
+            .setDisplayName("播放或暂停")
+            .build(),
+        CommandButton.Builder()
+            .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+            .setDisplayName("下一曲")
+            .build(),
+        CommandButton.Builder()
+            .setDisplayName("前进 15 秒")
+            .setIconResId(R.drawable.ic_forward15)
+            .setSessionCommand(SessionCommand(ACTION_FASTFORWARD, Bundle()))
+            .build()
+    )
+
+    private val callback = object : MediaSession.Callback {
+        override fun onCustomCommand(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            val delta = when (customCommand.customAction) {
+                ACTION_REWIND -> -15_000L
+                ACTION_FASTFORWARD -> 15_000L
+                else -> return Futures.immediateFuture(
+                    SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                )
+            }
+            seekBy(session.player, delta)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        // 把 crossfeed 处理器挂进音频渲染器；不动其它 renderer，保持默认行为
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enablePlaybackParams: Boolean,
+                audioSink: AudioSink,
+                eventHandler: Handler,
+                eventListener: AudioRendererEventListener,
+                renderers: ArrayList<Renderer>
+            ) {
+                renderers.add(
+                    MediaCodecAudioRenderer(
+                        context,
+                        mediaCodecSelector,
+                        eventHandler,
+                        eventListener,
+                        AudioCapabilities.getCapabilities(context),
+                        Binaural.processor
+                    )
+                )
+            }
+        }
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        // 封面：SimpleBitmapLoader 只走 HTTP，读不到存在 cacheDir 的本地封面，换成自己的加载器
         session = MediaSession.Builder(this, player)
             .setBitmapLoader(CoverBitmapLoader(applicationContext))
+            .setCallback(callback)
+            .setPeriodicPositionUpdateEnabled(true)
+            .setCustomLayout(buildButtons())
             .build()
         AudioFx.attach(player.audioSessionId)
         player.addListener(listener)
 
-        notifier = AudioNotifier(applicationContext) { session?.let { onUpdateNotification(it) } }
-        setMediaNotificationProvider(notifier)
-
         val filter = IntentFilter().apply {
-            addAction(AudioNotifier.ACTION_PREV)
-            addAction(AudioNotifier.ACTION_TOGGLE)
-            addAction(AudioNotifier.ACTION_NEXT)
-            addAction(AudioNotifier.ACTION_SEEK)
+            addAction(ACTION_PREV)
+            addAction(ACTION_TOGGLE)
+            addAction(ACTION_NEXT)
+            addAction(ACTION_REWIND)
+            addAction(ACTION_FASTFORWARD)
         }
         ContextCompat.registerReceiver(this, commands, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-    /** 界面划走时，如果没在播就顺手停掉，避免空转的服务占内存。 */
+    /** 界面划走时，没在播就顺手停掉，避免空转的服务占内存。 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {
@@ -126,5 +206,13 @@ class AudioPlayerService : MediaSessionService() {
         session = null
         AudioFx.release()
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_PREV = "com.audiofang.app.action.PREV"
+        const val ACTION_TOGGLE = "com.audiofang.app.action.TOGGLE"
+        const val ACTION_NEXT = "com.audiofang.app.action.NEXT"
+        const val ACTION_REWIND = "com.audiofang.app.action.REWIND15"
+        const val ACTION_FASTFORWARD = "com.audiofang.app.action.FFWD15"
     }
 }

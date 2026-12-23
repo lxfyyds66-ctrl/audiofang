@@ -417,8 +417,16 @@ class PlayerPage(
 
     private fun AudioLibrary.AudioItem.toMediaItem(): MediaItem {
         val mb = MediaMetadata.Builder().setTitle(title)
-        // 封面是转换时顺手存下的本地文件；老版本转的历史文件没有，留空由系统占位
-        CoverStore.localUri(activity, CoverStore.keyFor(platform, title))?.let { mb.setArtworkUri(it) }
+        // 封面优先内联字节：URI 要跨进程读取，受权限与加载器实现影响，
+        // 而 artworkData 直接进平台 metadata，系统卡片拿来就能画 —— 这是"没封面"最稳的解法。
+        // 内联同时给 contentUri，供只认 URI 的消费方使用。
+        val key = CoverStore.keyFor(platform, title)
+        CoverStore.artworkBytes(activity, key)?.let {
+            mb.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
+        CoverStore.contentUri(activity, key)?.let { mb.setArtworkUri(it) }
+        // 必须带时长，否则系统卡片的进度条没有量程，表现就是"进度条不动"
+        if (durationMs > 0) mb.setDurationMs(durationMs)
         return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(uri)
