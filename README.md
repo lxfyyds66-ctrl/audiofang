@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.13**（versionCode 56）
+当前版本：**v1.6.14**（versionCode 57）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.13 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.13/audiofang-v1.6.13-arm64.apk>
 - **v1.6.12 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.12/audiofang-v1.6.12-arm64.apk>
 - **v1.6.11 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.11/audiofang-v1.6.11-arm64.apk>
 - **v1.6.10 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.10/audiofang-v1.6.10-arm64.apk>
@@ -36,27 +37,36 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.13（当前版本，待 CI 发布）
+### v1.6.14（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.13-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,746,862 字节，比 v1.6.12 少 12,848 字节） |
+| 文件名 | `audiofang-v1.6.14-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,748,959 字节，比 v1.6.13 多 2,097 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> 你给的参照项目一次讲清了这件事。读源码确认：它用 `setSmallIcon(R.drawable.ic)`，
-> 一张放在 **`drawable/` 根目录**的单份 PNG——**所以我上一轮押的 mipmap 是错的**；
-> 而你四路对照里 A（mipmap）和 B（drawable）一起失败，当时就已经否证了目录假设。
-> 真正的差别在那张图本身：**96×96、四角 alpha=0、不透明像素全为纯白、覆盖率约 37%**，
-> 即 Android 要求的「透明背景 + 单色剪影」template 规范。
-> 我六轮给的全是**不透明彩色圆角方块**（渐变底覆盖约 95%），系统只取 alpha 通道着色，
-> 整张近乎全不透明就成了一块实心，判定不合规范便弃用、回落框架默认图标。
-> 这一条同时解释了矢量、位图、跨进程 IconCompat、drawable 五档、mipmap 装配六次失败。
-> 本轮重画为规范剪影、删掉五档彩色版，对照实验保留彩色方块作为对照组。详见第五节第 37 条。
+> **上一轮的剪影结论又被否证了。** 四条对照通知（A 剪影 / B 彩色方块 / C 剪影+SERVICE /
+> D 剪影+反射头部）首行**全部仍是蓝底网格机器人**，面板同时显示 versionCode 56，版本对得上。
+> 这次把参照项目的图标目录整个挖开，只剩一条没试过的结构差异：**Bettbox 只有
+> `mipmap-anydpi` 与 `mipmap-anydpi-v26` 两组 XML，一个 density PNG 都没有，且 vector 里
+> `aapt:attr` 出现 0 次**——而我 v1.6.11 恰恰把 anydpi 全删了，只剩五档 PNG。
+> 另一条决定性观察：代理软件首行显示的是它**自己的 app 图标**（白底+深色斜条），
+> 不是它那张纯白剪影 smallIcon，所以**首行取的是应用图标**，`smallIcon` 只管状态栏那一格。
+> 本版按参照结构补齐：新增 `mipmap-anydpi/` 自包含纯色矢量（含 round）、重建
+> `mipmap-anydpi-v26/` adaptive 三层（纯色、零 `aapt:attr`、含 monochrome），
+> density PNG 保留兜底；包内已确认两个 mipmap 图标名各多出一个 anydpi 条目。
+> 判读方式见第五节第 38 条。
 
+### v1.6.13
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.13-arm64.apk` |
+| 大小 | 89,746,862 字节（约 85.6 MiB） |
+| SHA-256 | `361e4a2d780e5adafc53b70440b38217cc46afd9c38ab427839309a615e885d2` |
 ### v1.6.12
 
 | 项目 | 值 |
@@ -1414,6 +1424,55 @@ NotificationCompat.Builder(this, channelId).apply {
 前六轮我一次都没想过去看同类应用怎么写——那是整个问题里成本最低、收益最高的一步，
 却拖到用户主动把仓库地址发给我才做。
 
+### 38. 剪影假设也被否证：剩下的唯一差异是图标目录结构
+
+**先记账：这已是第几次被真机否证。** v1.6.13 我判定「透明底纯白剪影」是原因，
+还专门铺了四条对照通知去验证。真机结果是 **A、B、C、D 首行全部仍是蓝底网格机器人**
+（用户 14:23 截图，另一张面板截图显示 versionCode 56，版本对得上）。剪影规范不是原因，
+mipmap 目录假设（第 36 条）同样不成立。
+
+**把参照项目的目录整个挖开，只剩一条没试过的结构差异：**
+
+| 项目 | Bettbox | 音频坊 v1.6.13 |
+|---|---|---|
+| `mipmap-anydpi/`（不限 API） | **有**，自包含纯色 `<vector>` | **没有**（v1.6.11 被我删光） |
+| `mipmap-anydpi-v26/` | 有，adaptive 三层 | 没有（同上） |
+| `mipmap-mdpi…xxxhdpi/` PNG | **一个都没有** | 只有这五档 |
+| vector 里的 `aapt:attr` | **0 处**，全纯色 `fillColor` | 历史上用过（v1.6.5–1.6.8） |
+| `monochrome` 层 | 有（复用前景） | 已删 |
+
+也就是说：**它能正常显示，靠的恰恰是我在 v1.6.11 删掉的那类资源。** 我当时的推理是
+「删掉 XML 装配，系统就只能取 PNG，必然成功」，方向完全相反——删掉之后依然失败，
+说明这条查找路径很可能压根不看 density PNG，只认 `anydpi` 这类与设备配置无关的条目。
+
+**另一条决定性观察**：截图里代理软件首行显示的是它**自己的 app 图标**（白底+深色斜条），
+而不是它那张纯白剪影 `ic.png`。所以首行取的是**应用图标**，`smallIcon` 只管状态栏那一格。
+这条终于有了直接对照证据，也说明此前反复换 `setSmallIcon` 写法从一开始就没打中目标。
+
+**v1.6.14 按参照结构补齐**（全部纯色、零 `aapt:attr`）：
+
+1. 新增 `mipmap-anydpi/ic_launcher.xml` 与 `ic_launcher_round.xml`——不限 API 版本的
+   **自包含** `<vector>`（圆角方底 / 圆底 + 五根声波），读取方无需组合图层；
+2. 重建 `mipmap-anydpi-v26/` adaptive 三层：`background` 纯色铺满、`foreground` 声波、
+   `monochrome` 复用前景，图层文件是 `drawable/ic_launcher_bg_solid.xml` 与
+   `drawable/ic_launcher_wave.xml`；
+3. 保留五档 `mipmap-*/ic_launcher.png` 作低版本与兜底；
+4. `smallIcon` 维持透明底纯白剪影不动（状态栏那一格需要它）。
+
+包内侧已确认生效：`aapt2 dump resources` 显示 `mipmap/ic_launcher` 与
+`mipmap/ic_launcher_round` 各多出一个 `(anydpi)` 条目，与五档 PNG 并存。
+
+**判读方式**：本轮只有一条判据——**音频坊任一通知的首行是否出现彩色波形图标**。
+出现，说明应用图标已被系统取到，方向正确，下一步只需统一状态栏与首行的观感；
+若首行仍全是机器人，而面板三格依旧正确、`aapt:attr` 已确认 0 处、anydpi 已确认在包内，
+那应用侧可控变量就全部走完了，这才真正轮到系统侧——我会写进已知限制并停止在此出包。
+
+**核验器自身又修了两个坑**（都属于「核验缺陷伪装成代码缺陷」）：
+`aapt2 dump resources` 对无密度限定的资源输出**空配置名** `()`，正则要求非空就会把
+「已入包」误判成「未入包」；以及判 `aapt:attr` 时没剥 XML 注释——我在新文件的注释里写了
+「不用 aapt:attr」，于是自己把自己判成 FAIL。**按字样判而不看代码**，这个错误本轮已是
+第三次犯（前两次分别误判了 IconCompat 与 monochrome）。
+
 ## 六、已知限制## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -1451,10 +1510,10 @@ NotificationCompat.Builder(this, channelId).apply {
 13. **桌面图标暂时不再是自适应图标**：v1.6.11 为排查首行删掉了 `mipmap-anydpi-v26`，
     圆形桌面会显示圆角方形。真机已证明首行与装配无关（见第 35 条），
     所以这一改动目前只有代价；若卸载重装也不能解决首行，将恢复自适应装配。
-15. **通知小图标必须是透明底单色剪影**：Android 只取 `smallIcon` 的 alpha 通道再着色，
-    给不透明的彩色方块会被判定不合规范并回落系统默认图标。v1.6.13 起 `ic_stat_audio`
-    按此规范重画（参照同设备能正常显示的第三方应用实测属性）。
-    首行是否终于正确仍以真机对照组实验为准，判读方式见第五节第 37 条。
+15. **通知首行取的是应用图标，不是 smallIcon**：真机对照已确认（参照项目首行显示其
+    app 图标而非其纯白剪影）。「透明底单色剪影」只影响状态栏那一格，
+    曾被误当作首行的修复方向。首行能否显示取决于系统是否取到应用图标，
+    v1.6.14 按参照项目补齐 `mipmap-anydpi` 结构，结论仍以真机为准（见第五节第 38 条）。
 14. **首行图标的最终判定依赖真机自检**：沙箱无法验证 ROM 的图标来源。请打开
     设置页最底部的「通知图标自检」，把**三格 + 版本号 + 通知首行**一起截图，
     一轮即可定位到具体是哪一层。
