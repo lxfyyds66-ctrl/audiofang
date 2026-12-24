@@ -629,6 +629,48 @@ def main():
           "到设置页点" not in st17,
           "那一栏已删，提示继续指向它就是死链")
 
+    # ---- v1.8.0：处理组合（多带压缩+限幅）与 +/- 精调 ----
+    fx18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                   encoding="utf-8").read()
+    sa18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                   encoding="utf-8").read()
+    check("处理组合走系统多带压缩与限幅",
+          "setMbcAllChannelsTo" in fx18 and "setLimiterAllChannelsTo" in fx18
+          and "getMbcBandByChannelIndex" in fx18,
+          "用户要的「不只改 EQ，还包含动态与齿音抑制」必须落在系统 stage 上，且能被回读")
+    check("组合生效以回读为准",
+          "isMbcInUse" in fx18 and "isLimiterInUse" in fx18 and "mbcBandCount != mbcCount" in fx18,
+          "延续 EQ 那套纪律：不拿「没抛异常」当生效证据")
+    check("新功能不得拖垮已验证的 EQ",
+          "for (withEnh in listOf(true, false))" in fx18,
+          "同一 stage/段数下先试 EQ+Mbc+Limiter，失败立刻退回纯 EQ，保底优先")
+    check("噪声门取值在 AOSP 合法区间",
+          "gt: Float = -90f" in fx18 and "-120f" not in fx18,
+          "noiseGateThreshold 合法区间是 -100..0，写 -120 会让 MbcBand 构造抛异常、组合静默失效")
+    check("关闭档真的禁用处理",
+          "val on = !st.off" in fx18 and "DynamicsProcessing.Mbc(on, true, 3)" in fx18,
+          "「关闭」必须写成 disabled，而不是靠 ratio=1 假装没处理")
+    check("每段有 +/- 精调按钮",
+          'stepButton("−"' in sa18 and 'stepButton("+"' in sa18 and "fun nudgeBand" in sa18,
+          "滑杆在手机上很难停在想要的小数上，用户明确要求精细调值")
+    check("步长可选 0.1/0.5/1.0 dB",
+          "listOf(0.1f, 0.5f, 1f)" in sa18 and "private var stepDb" in sa18,
+          "精调与粗调需求并存，给三档比固定一档更实用")
+    check("滑杆刻度支持 0.1dB 落点",
+          "makeSeek(SEEK_MAX)" in sa18 and "private const val SEEK_MAX = 480" in sa18,
+          "480 档覆盖 -24~+24dB 时一格正好 0.1dB，200 档的 0.24dB 无法精确落点")
+    check("组合与 EQ 互相独立",
+          "fun setStyle(name: String)" in fx18 and "soundStyle" in
+          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                  encoding="utf-8").read(),
+          "换组合不该覆盖用户调过的频段增益，反之亦然")
+    # 先剥 KDoc：文件注释里合法写着「android-34 没有 Deesser 类」，按字样判会自己误报
+    fx18_code = re.sub(r"/\*\*.*?\*/", "", fx18, flags=re.S)
+    fx18_code = re.sub(r"//[^\n]*", "", fx18_code)
+    check("齿音抑制是近似不是 de-esser",
+          "Deesser" not in fx18_code,
+          "android-34 的 DynamicsProcessing 没有 Deesser 类，只能以高频带压缩近似，不许假装调用过")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

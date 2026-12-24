@@ -38,6 +38,14 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getString("soundActive", "原声") ?: "原声" else "原声"
         set(v) { sp.edit().putString("soundActive", v).apply() }
 
+    /**
+     * 动态处理组合：关闭 / 人声 / 器乐 / 低噪 / 夜间 / 近讲ASMR。
+     * 与 EQ 档位互相独立——换组合不会动你调过的频段增益，反之亦然。
+     */
+    var soundStyle: String
+        get() = if (::sp.isInitialized) sp.getString("soundStyle", "关闭") ?: "关闭" else "关闭"
+        set(v) { sp.edit().putString("soundStyle", v).apply() }
+
     var soundCustom: String
         get() = if (::sp.isInitialized) sp.getString("soundCustom", "") ?: "" else ""
         set(v) { sp.edit().putString("soundCustom", v).apply() }

@@ -1,6 +1,7 @@
 package com.audiofang.app
 
 import android.os.Bundle
+import kotlin.math.abs
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,11 +27,20 @@ class SoundActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var bandsBox: LinearLayout
     private lateinit var presetsBox: LinearLayout
+    private lateinit var styleBox: LinearLayout
+    private lateinit var stepBox: LinearLayout
     private lateinit var customBox: LinearLayout
+    // 精调步长：滑杆在手机上很难停在想要的小数上，给 ± 按钮做步进
+    private var stepDb = 0.5f
     private var bandBars = ArrayList<SeekBar>()
     private var bandValueLabels = ArrayList<TextView>()
 
     private val d get() = resources.displayMetrics.density
+
+    companion object {
+        /** 滑杆档位上限：(24-(-24)) / 0.1 = 480，即一格 0.1dB */
+        private const val SEEK_MAX = 480
+    }
     private fun dp(v: Int) = (v * d).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,7 +67,21 @@ class SoundActivity : AppCompatActivity() {
             addView(presetsBox)
         })
 
+        col.addView(text("处理组合（一键切换，与上面 EQ 叠加）", 14f, true, top = 12, bottom = 6))
+        styleBox = rowContainer(wrap = true)
+        col.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(styleBox)
+        })
+        col.addView(text(
+            "组合走系统多带压缩 + 限幅：低频带压轰鸣、中频带做均衡、高频带抑制齿音。" +
+            "分频点由本机接受的范围决定，下方自检行会写明是否真的生效。",
+            11f, false, bottom = 4))
+
         col.addView(text("频段增益", 14f, true, top = 12, bottom = 4))
+        col.addView(text("精调步长", 12f, true, bottom = 2))
+        stepBox = rowContainer(wrap = true)
+        col.addView(stepBox)
         bandsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(bandsBox)
 
@@ -105,11 +129,14 @@ class SoundActivity : AppCompatActivity() {
             bandValueLabels.clear()
         } else {
             val (lo, hi) = AudioFx.levelRangeDb()
-            status.text = "${AudioFx.engineLabel}｜每段 ${lo.toInt()}dB ~ +${hi.toInt()}dB｜当前「${Prefs.soundActive}」\n自检：${AudioFx.selfCheck}"
+            status.text = "${AudioFx.engineLabel}｜每段 ${lo.toInt()}dB ~ +${hi.toInt()}dB｜当前「${Prefs.soundActive}」\n" +
+                "自检：${AudioFx.selfCheck}\n${AudioFx.styleLabel()}｜${AudioFx.styleSelfCheck}"
             ensureBands()
             syncBandValues()
         }
         renderPresets()
+        renderStyles()
+        renderSteps()
         renderCustom()
         val cur = AudioFx.current()
     }
@@ -127,13 +154,16 @@ class SoundActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             line.addView(text(labels.getOrElse(i) { "?" }, 12f, false, width = dp(48)))
-            val bar = makeSeek(200) { applyEdits() }
+            val bar = makeSeek(SEEK_MAX) { applyEdits() }
             bandBars += bar
             line.addView(bar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val valTxt = text("0dB", 12f, false, width = dp(52))
-            (valTxt.layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(6)
+            val valTxt = text("0dB", 12f, false, width = dp(50))
+            (valTxt.layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
             bandValueLabels += valTxt
             line.addView(valTxt)
+            // 先 − 再 +，点一下立刻见效，不用先把滑杆拖过头再回拉
+            line.addView(stepButton("−", 4) { nudgeBand(i, -stepDb) })
+            line.addView(stepButton("+", 2) { nudgeBand(i, stepDb) })
             bandsBox.addView(line)
         }
     }
@@ -154,6 +184,40 @@ class SoundActivity : AppCompatActivity() {
             val on = name == Prefs.soundActive
             presetsBox.addView(chip(name, on) { AudioFx.select(name); render() })
         }
+    }
+
+    private fun renderStyles() {
+        styleBox.removeAllViews()
+        if (!AudioFx.enhancedSupported()) {
+            styleBox.addView(text("本机未接受多带压缩/限幅，组合暂不可用", 12f, false))
+            return
+        }
+        val cur = Prefs.soundStyle
+        AudioFx.styleNames.forEach { name ->
+            styleBox.addView(chip(name, name == cur, name.length > 6) {
+                AudioFx.setStyle(name); render()
+            })
+        }
+    }
+
+    private fun renderSteps() {
+        stepBox.removeAllViews()
+        listOf(0.1f, 0.5f, 1f).forEach { v ->
+            val label = if (v < 1f) String.format("%.1f dB", v) else "1.0 dB"
+            stepBox.addView(chip(label, abs(stepDb - v) < 0.001f, true) {
+                stepDb = v; renderSteps()
+            })
+        }
+    }
+
+    /** 按精调步长增减某一段，并同步滑杆与数值标签 */
+    private fun nudgeBand(i: Int, delta: Float) {
+        val bar = bandBars.getOrNull(i) ?: return
+        val (lo, hi) = AudioFx.levelRangeDb()
+        val cur = gainOf(bar.progress, lo, hi) + delta
+        val clamped = cur.coerceIn(lo, hi)
+        bar.progress = pctOf(clamped, lo, hi)
+        applyEdits()
     }
 
     private fun renderCustom() {
@@ -192,10 +256,12 @@ class SoundActivity : AppCompatActivity() {
         return AudioFx.build(Prefs.soundActive, gains, 0, 0)
     }
 
+    // 480 档覆盖 -24~+24dB，正好一格 0.1dB；原来的 200 档一格是 0.24dB，
+    // 手指永远停不到 +3.0，只能停在 +2.88 —— 这是加 +/- 按钮必须一并解决的根因
     private fun pctOf(db: Float, lo: Float, hi: Float): Int =
-        (((db - lo) / (hi - lo) * 200f).toInt()).coerceIn(0, 200)
+        (((db - lo) / (hi - lo) * SEEK_MAX).toInt()).coerceIn(0, SEEK_MAX)
 
-    private fun gainOf(pct: Int, lo: Float, hi: Float): Float = lo + (hi - lo) * pct / 200f
+    private fun gainOf(pct: Int, lo: Float, hi: Float): Float = lo + (hi - lo) * pct / SEEK_MAX
 
     private fun fmtDb(g: Float): String = (if (g > 0) "+" else "") + String.format("%.1f", g) + "dB"
 
@@ -296,6 +362,20 @@ class SoundActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(bar: SeekBar?) = onChange()
         })
     }
+
+    /** 紧凑的 −/+ 精调按钮，比 chip 更窄，保证一行放得下 */
+    private fun stepButton(label: String, hPadDp: Int, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 13f
+            isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            setPadding(dp(hPadDp), 0, dp(hPadDp), 0)
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(34)).apply { marginStart = dp(2) }
+            UiTheme.roundButton(this)
+            setOnClickListener { onClick() }
+        }
 
     private fun chip(label: String, selected: Boolean, wideText: Boolean = false, onClick: () -> Unit): Button =
         Button(this).apply {
