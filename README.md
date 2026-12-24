@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.9**（versionCode 52）
+当前版本：**v1.6.10**（versionCode 53）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.9 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.9/audiofang-v1.6.9-arm64.apk>
 - **v1.6.8 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.8/audiofang-v1.6.8-arm64.apk>
 - **v1.6.7 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.7/audiofang-v1.6.7-arm64.apk>
 - **v1.6.6 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.6/audiofang-v1.6.6-arm64.apk>
@@ -32,25 +33,34 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.9（当前版本，待 CI 发布）
+### v1.6.10（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.9-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,763,514 字节，比 v1.6.8 多 5,644 字节） |
+| 文件名 | `audiofang-v1.6.10-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,766,890 字节，比 v1.6.9 多 3,376 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.9 只改一件事：**通知栏卡片首行的图标**（按用户要求专心处理，功能零改动）。
-> 前三轮都在改 `setSmallIcon`，方向本身错了——本轮取证发现 OriginOS 卡片首行画的
-> **不是 smallIcon，而是应用图标本身**，而我们的应用图标是 adaptive-icon，
-> 三层图层全用矢量（background 还带 `<aapt:attr>` 渐变），系统侧解析失败就静默回落成
-> 那个"蓝紫网格 + 白机器人"占位图。现在把 adaptive-icon 的图层换成位图
-> （`mipmap-*/ic_launcher_bg.png` + `ic_launcher_fg.png` 各五档），并去掉 monochrome 层。
-> 依据与后备方案见第五节第 32 条。
+> v1.6.10 仍然只处理通知首行图标，但重点从"再改一次"转为**让下一轮不再需要猜**：
+> ① 设置页最底部新增「**通知图标自检**」——把系统返回的 app 图标、`ic_stat_audio` 资源、
+> bg+fg 手工叠加三格直接画在屏幕上，并显示**当前版本号**与系统给出的 drawable 类型。
+> 哪一格是蓝紫网格机器人，问题就在那一层；三格都正常而通知首行仍是机器人，
+> 就说明该 ROM 不吃应用侧给的图标，应用侧到此为边界。
+> ② 顺带试了一次 `EXTRA_SMALL_ICON` 反射探针。**必须说清它不是方案**：常量本身公开，
+> 但写入它的 `setOptions` / `options` 在 android-34 的 SDK stub 里查不到（javap 实测），
+> 属 `@hide`，第三方应用没有正规入口；反射命中就用，命中不了原样返回，不影响任何既有行为。
+> 上一版草稿曾把它当成官方提供的公开接口来依赖，那是我没验证就下的结论，已更正。
 
+### v1.6.9
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.9-arm64.apk` |
+| 大小 | 89,763,514 字节（约 85.6 MiB） |
+| SHA-256 | `b14e11a5db3bbdcb2ddc6c63366900a9d71bfc0fd7ef8eb8a954fe4a4d8df347` |
 ### v1.6.8
 
 | 项目 | 值 |
@@ -1155,6 +1165,60 @@ Launcher 能画出来（用户桌面图标一直正常），但 SystemUI 侧加�
 仍无效则说明该 ROM 的首行图标由系统侧缓存或按包名映射，属 ROM 行为，应用侧已到边界。
 这一条会随实测结果更新，不提前宣称已解决。
 
+**关于 v1.6.9 是否已被证伪：还没有，而且大概率根本没测到。**
+CI 于 UTC 03:02:55 发布 1.6.9，用户 11:06（UTC+8，即 03:06）反馈"仍然是小机器人"，
+两者相隔不足 4 分钟，不足以完成 89MB 下载加覆盖安装。所以那次反馈极可能来自 1.6.8，
+位图图层是否生效**尚未得到真机确认**。我不把它记成已证伪，也不记成已修好——
+这正是本版要做自检面板的直接原因：版本与现象必须能对上号，否则每一轮结论都是脏的。
+
+### 33. 第五轮：停止猜测，把判定权交给界面
+
+**一、前四轮共有的未验前提**
+
+带 tint 的 vector、去 tint 的 vector、跨进程位图、按密度位图资源 id——四种写法共享同一个
+假设：**卡片首行画的是 smallIcon**。这个假设一次都没有被验证。每次"改完还是机器人"只能
+等用户截图，一轮一个来回，猜测空间大到可以无限试下去。
+
+**二、我在这轮又犯了一次同类错误，记下来**
+
+我一度认为 `Notification.EXTRA_SMALL_ICON`（API 31）是解决办法，并在发布说明草稿里
+把它描述成官方提供的公开接口。**这是没验证就下结论。** 用 javap 查 android-34 的 SDK stub：
+常量 `EXTRA_SMALL_ICON` 确实是 public，但 `Notification` 类里既没有 `setOptions` 也没有
+`options` 字段，`Notification$Builder` 里同样没有——写入它的 API 是 `@hide`。
+AndroidX 的 `NotificationCompat.Builder` 也没有 `setOptions`（编译直接报 Unresolved reference）。
+也就是说第三方应用没有正规入口。
+
+结论：这个方向只能作为**反射探针**保留（命中就顺带解决，命中不了原样返回、零副作用），
+**不能作为方案依赖**。发布说明里"官方通道"的说法已删除。
+
+教训和封面那次一模一样：**能查到的事实就不要靠推断**。javap 一条命令就能否掉一个假设，
+我却先写了发布说明。凡是"我以为存在这个 API"的地方，先 stub 里查一遍再动笔。
+
+**三、这一轮真正的产出是自检面板**
+
+设置页最底部三格，每格都是一个可判定的问题：
+
+| 格子 | 取法 | 若画成机器人说明 |
+|---|---|---|
+| 系统 app 图标 | `packageManager.getApplicationIcon()` 渲染成位图 | 应用图标装配层就是坏的，回到 mipmap 继续修 |
+| ic_stat_audio | `ContextCompat.getDrawable(R.drawable.ic_stat_audio)` | 小图标资源本身有问题 |
+| bg+fg 叠加 | 手工把两层位图叠画 | 图层内容错，而非装配错 |
+
+面板顶部同时显示**版本号（versionName + versionCode）**与系统返回的 drawable 类型
+（`AdaptiveIconDrawable` / `BitmapDrawable`）。判读规则写死在界面上：
+
+- 第 1 格是机器人 → 问题在应用图标，与通知代码无关；
+- 三格全正常而通知首行仍是机器人 → 该 ROM 的图标由系统侧缓存或按包名映射，
+  应用侧已到边界，写进已知限制，不再空转。
+
+**四、方法论**
+
+被同一件事连续打脸时，问题通常不在"这次改得不够好"，而在**整条推理链的前提没验过**。
+四轮里每一轮我都在优化"改哪个图标"，却没有一轮去确认"那个位置到底取哪个图标"。
+可观测手段缺失时，多快的迭代都只是随机游走。所以这一轮的主要交付不是修复，
+而是**让下一次不再需要猜**——一条截图同时给出版本号和三个来源的实际渲染结果，
+一轮就能收敛到唯一结论。
+
 ## 六、已知限制## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -1189,9 +1253,13 @@ Launcher 能画出来（用户桌面图标一直正常），但 SystemUI 侧加�
    多人共用一个出口 IP 时会撞上限，届时提示「检查过于频繁」，改用发布页下载即可。
 12. **跨平台并行会分摊带宽**：v1.6.8 起 B站/抖音/油管可同时下载，
     单条速度会相应下降；同一平台内部仍严格排队，抖音的随机间隔与 25 秒冷却不受影响。
-13. **状态栏那一格仍是单色剪影**：Android 把通知小图标当 alpha 蒙版重绘，平台规则如此；
-    而通知**卡片首行**那一格在 OriginOS 上取的是应用图标（不是 smallIcon），
-    两者是两条独立渲染路径，见第五节第 32 条。
+13. **通知图标有两条渲染路径，但应用只控制得了其中一条**：`setSmallIcon` 会被系统当
+    alpha 蒙版重绘，状态栏那一格永远是单色剪影；通知头部那一格在 OriginOS 上取的是
+    应用图标。`EXTRA_SMALL_ICON` 理论上可覆盖头部，但写入 API 属 @hide（见第五节第 33 条），
+    本版只作反射探针，不保证生效。
+14. **首行图标的最终判定依赖真机自检**：沙箱无法验证 ROM 的图标来源。请打开
+    设置页最底部的「通知图标自检」，把**三格 + 版本号 + 通知首行**一起截图，
+    一轮即可定位到具体是哪一层。
 
 > 开源许可证为 **GPL-3.0-or-later**，`LICENSE` 是 FSF 官方原文，详见第九节。
 > 自 v1.5.1 起已提供应用图标（自适应图标 + monochrome 层 + 五档密度位图兜底）。
