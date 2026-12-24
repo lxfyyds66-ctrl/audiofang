@@ -187,7 +187,7 @@ def main():
           "pushVia" not in ans and "notify(" in ans,
           "循环内重复 startForeground 会被 ROM 掐掉")
     check("large icon always set",
-          ".setLargeIcon(" in ans and "appIconBitmap" in ans,
+          ".setLargeIcon(" in ans and "AppIcon.bitmap" in ans,
           "不设 largeIcon 时通知左侧只能回落成系统默认图标")
     check("wall-clock position fallback",
           "anchorWall" in ans and "anchorPos + (now - anchorWall)" in ans,
@@ -454,6 +454,40 @@ def main():
           io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
                   encoding="utf-8").read(),
           "首行虽不取 smallIcon，状态栏那一格仍需要它")
+
+    # ---- v1.6.10：官方头部图标通道 + 应用内图标自检 ----
+    ai10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AppIcon.kt"),
+                   encoding="utf-8").read()
+    an10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                   encoding="utf-8").read()
+    ds10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DownloadService.kt"),
+                   encoding="utf-8").read()
+    ma10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
+                   encoding="utf-8").read()
+    check("头部图标探针用反射且不影响主流程",
+          'Notification::class.java.getField("options")' in ai10
+          and "runCatching" in ai10 and "return n" in ai10,
+          "setOptions 属 @hide（javap 在 android-34 stub 里查不到），只能反射试探，"
+          "且必须失败即原样返回")
+    check("探针有版本保护", "Build.VERSION.SDK_INT < 31" in ai10,
+          "EXTRA_SMALL_ICON 是 API 31 才有的常量，低版本直接跳过")
+    check("三条通知路径都挂探针",
+          ds10.count("AppIcon.withHeadIcon(") >= 3 and "AppIcon.withHeadIcon(b.build(), ctx)" in an10,
+          "播放、下载汇总、每平台进度三处必须一致")
+    # 必须先剥注释：文件里合法记着"v1.6.7 用过 IconCompat"这类历史说明，
+    # 按字样判会把注释当代码——这正是本轮要消灭的那类误报
+    an10_code = re.sub(r"/\*\*.*?\*/", "", an10, flags=re.S)
+    an10_code = re.sub(r"//[^\n]*", "", an10_code)
+    check("图标来源收敛到一处",
+          "appIconBitmap" not in an10_code and "silhouetteCache" not in an10_code
+          and "IconCompat" not in an10_code and "AppIcon.bitmap(ctx)" in an10_code,
+          "四轮写法各留一份实现是冗余，统一走 AppIcon")
+    check("自检面板可定位到层",
+          "buildIconSelfCheck()" in ma10 and "AppIcon.kind(this)" in ma10
+          and "R.mipmap.ic_launcher_bg" in ma10,
+          "把系统取到的图标画在屏幕上，不再靠通知截图猜")
+    check("自检显示版本号", "longVersionCode" in ma10 and "versionCode" in ma10,
+          "上一轮差点把 1.6.8 的结果当成 1.6.9，版本必须可见")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

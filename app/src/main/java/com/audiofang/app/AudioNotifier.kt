@@ -63,8 +63,6 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
 
     private var session: MediaSession? = null
     private val artCache = LruCache<String, Bitmap>(8)
-    private var iconCache: Bitmap? = null
-    private var silhouetteCache: Bitmap? = null
 
     private var anchorWall = 0L
     private var anchorPos = 0L
@@ -138,7 +136,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         else AudioLibrary.clockText(posCapped)
 
         val cover = artwork(meta, title)
-        val appIcon = appIconBitmap()
+        val appIcon = AppIcon.bitmap(ctx)
         val big = cover ?: appIcon          // 应用名下面那一格：封面优先，否则用应用图标
 
         val views = RemoteViews(ctx.packageName, R.layout.notif_audio).apply {
@@ -198,8 +196,9 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         // 现在按密度给 drawable-xxhdpi 等目录下的 ic_stat_audio.png，与桌面图标同一套图形。
         runCatching { b.setSmallIcon(R.drawable.ic_stat_audio) }
             .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
+        // 首行那一格：另走 API 31+ 的头部图标通道（与上面那条蒙版路径互相独立）
         if (big != null) b.setLargeIcon(big)
-        return b.build()
+        return AppIcon.withHeadIcon(b.build(), ctx)
     }
 
     private fun zoneId(z: Int): Int = when (z) {
@@ -218,19 +217,6 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
     }
 
     /** 从桌面图标渲染出与品牌一致的位图（用于 largeIcon 兜底） */
-    private fun appIconBitmap(): Bitmap? {
-        iconCache?.let { return it }
-        return runCatching {
-            val d = ctx.packageManager.getApplicationIcon(ctx.packageName)
-            val sz = 192
-            val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            d.setBounds(0, 0, sz, sz)
-            d.draw(c)
-            bmp
-        }.getOrNull()?.also { iconCache = it }
-    }
-
     private fun artwork(meta: MediaMetadata?, key: String): Bitmap? {
         meta?.artworkData?.takeIf { it.isNotEmpty() }?.let {
             BitmapFactory.decodeByteArray(it, 0, it.size)?.let { b -> return b }
