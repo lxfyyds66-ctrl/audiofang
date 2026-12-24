@@ -417,6 +417,44 @@ def main():
           "Engine.cancel()" in ds8 and "for (q in queues.values) q.clear()" in en8,
           "分队列后 cancel 必须清空所有平台队列")
 
+    # ---- v1.6.9：通知首行画的是 app 图标，自适应图层必须给位图 ----
+    ad9 = io.open(os.path.join(SRC, "res", "mipmap-anydpi-v26", "ic_launcher.xml"),
+                  encoding="utf-8").read()
+    ad9r = io.open(os.path.join(SRC, "res", "mipmap-anydpi-v26", "ic_launcher_round.xml"),
+                   encoding="utf-8").read()
+    check("自适应图层用位图",
+          "@mipmap/ic_launcher_bg" in ad9 and "@mipmap/ic_launcher_fg" in ad9,
+          "system_server 解析本应用矢量图层会失败并回落占位图")
+    check("不再引用矢量图层",
+          "@drawable/ic_launcher_" not in ad9 and "@drawable/ic_launcher_" not in ad9r,
+          "两个装配文件都不能留矢量引用")
+    # 只看 XML 标签：装配文件的注释里合法提到 monochrome，按字样判会误报
+    ad9_code = re.sub(r"<!--.*?-->", "", ad9, flags=re.S)
+    ad9r_code = re.sub(r"<!--.*?-->", "", ad9r, flags=re.S)
+    check("主题图标层已去掉", "<monochrome" not in ad9_code and "<monochrome" not in ad9r_code,
+          "monochrome 也是矢量，且本应用不需要主题图标")
+    check("位图图层五档齐备",
+          all(os.path.exists(os.path.join(SRC, "res", "mipmap-" + d, n))
+              for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+              for n in ("ic_launcher_bg.png", "ic_launcher_fg.png")),
+          "缺密度会让某些设备取不到位图")
+    dr9 = os.path.join(SRC, "res", "drawable")
+    check("矢量图层文件已删",
+          os.path.isdir(dr9)   # 目录不存在时判"已删"是假绿，先把前提钉住
+          and not any(os.path.exists(os.path.join(dr9, n))
+                      for n in ("ic_launcher_background.xml", "ic_launcher_foreground.xml",
+                                "ic_launcher_monochrome.xml")),
+          "留着就是死资源，还可能被别处重新引用")
+    check("合成图标 PNG 兜底仍在",
+          all(os.path.exists(os.path.join(SRC, "res", "mipmap-" + d, "ic_launcher.png"))
+              for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
+          "低于 API 26 或装配失败时仍有完整位图可用")
+    check("通知小图标仍走资源 id",
+          "b.setSmallIcon(R.drawable.ic_stat_audio)" in
+          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                  encoding="utf-8").read(),
+          "首行虽不取 smallIcon，状态栏那一格仍需要它")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

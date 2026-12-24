@@ -59,6 +59,27 @@ def legacy(size, scale=1.40):
     return g.resize((size, size), Image.LANCZOS)
 
 
+
+def adaptive_layers(px):
+    """自适应图标的两个图层，按位图提供。
+
+    为什么不用矢量：OriginOS 通知卡片首行画的是 app 图标本身（不是 smallIcon），
+    由 system_server 进程加载 mipmap-anydpi-v26 的 adaptive-icon。该结构里
+    background 用了 <aapt:attr> + <gradient> 这种 AGP 编译期语法，前景与
+    monochrome 也是 vector；系统侧解析这套图层失败时不报错，直接回落成
+    "蓝紫网格 + 白机器人"占位图 —— 用户 1.6.6/1.6.7/1.6.8 三张截图都是它。
+    证据：v1.6.7 下载通知的 smallIcon 用的是 android.R.drawable.stat_sys_download
+    （系统内置资源，不可能解析失败），首行仍是同一个机器人，说明首行取的不是 smallIcon。
+    位图图层不依赖任何跨进程矢量解析，是唯一稳的路径。
+    """
+    bg = gradient(px)
+    fg = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    # 波形按 108 网格原坐标落在 66dp 安全区内，k=1.0 即等比映射到画布
+    draw_bars(fg, px, 1.0)
+    return bg, fg
+
+
+
 if __name__ == "__main__":
     for folder, size in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96),
                          ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
@@ -67,6 +88,15 @@ if __name__ == "__main__":
         for name in ("ic_launcher.png", "ic_launcher_round.png"):
             im.save(os.path.join(RES, folder, name))
         print("ok", folder, size)
+    # 自适应图标图层（位图）：108dp 画布按密度取像素
+    for folder, px in [("mipmap-mdpi", 108), ("mipmap-hdpi", 162), ("mipmap-xhdpi", 216),
+                       ("mipmap-xxhdpi", 324), ("mipmap-xxxhdpi", 432)]:
+        d = os.path.join(RES, folder)
+        os.makedirs(d, exist_ok=True)
+        bg, fg = adaptive_layers(px)
+        bg.save(os.path.join(d, "ic_launcher_bg.png"), optimize=True)
+        fg.save(os.path.join(d, "ic_launcher_fg.png"), optimize=True)
+        print("ok adaptive layers", folder, px)
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     legacy(512).save(os.path.join(ROOT, "docs", "app-icon-512.png"))
     print("preview: docs/app-icon-512.png")
