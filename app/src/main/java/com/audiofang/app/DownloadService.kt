@@ -56,7 +56,7 @@ class DownloadService : Service() {
             .setGroup(GROUP)
             .addAction(0, "停止", cancelIntent())
         ServiceCompat.startForeground(
-            this, NOTIF_ID, AppIcon.withHeadIcon(summary.build(), this),
+            this, NOTIF_ID, summary.build(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
     }
@@ -147,7 +147,7 @@ class DownloadService : Service() {
                 .setOnlyAlertOnce(true)
                 .setGroup(GROUP)
             if (openAppIntent() != null) b.setContentIntent(openAppIntent())
-            nm.notify(NOTIF_ID_PLATFORM + idOf(platform), AppIcon.withHeadIcon(b.build(), this))
+            nm.notify(NOTIF_ID_PLATFORM + idOf(platform), b.build())
         }
         notifySummary(null)
     }
@@ -164,8 +164,7 @@ class DownloadService : Service() {
                 .setProgress(100, avg, false)
         }
         runCatching {
-            NotificationManagerCompat.from(this)
-                .notify(NOTIF_ID, AppIcon.withHeadIcon(n.build(), this))
+            NotificationManagerCompat.from(this).notify(NOTIF_ID, n.build())
         }
     }
 

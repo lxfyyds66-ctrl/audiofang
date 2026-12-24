@@ -28,10 +28,12 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <!-- 首行那一格是系统的应用图标槽位，应用塞不进任何东西（见 README 第 39 条），
+             所以把内容区封面从 40dp 放大到 56dp，让「封面 + 标题」成为卡片视觉主体。 -->
         <ImageView
             android:id="@+id/notifArt"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:contentDescription="封面"
             android:scaleType="centerCrop"
             android:src="@drawable/ic_tab_play" />

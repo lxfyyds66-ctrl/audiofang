@@ -1,7 +1,6 @@
 package com.audiofang.app
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,8 +20,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -180,63 +177,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getDrawable(this, R.mipmap.ic_launcher)?.let { toBmp(it, cell) }
         }.getOrNull())
         col.addView(row)
-        val probe = Button(this).apply {
-            text = "发送 4 条对照通知"
-            setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
-            UiTheme.roundButton(this)
-        }
-        probe.setOnClickListener { sendIconProbe() }
-        col.addView(probe)
-        col.addView(cap("本轮只测一个变量：图标是不是「透明底+纯白剪影」。" +
-                        "A/C/D 用剪影，B 用之前的彩色方块作对照。若 A/C/D 正常而 B 是机器人，" +
-                        "就证明规范才是原因；四条全是机器人，才轮到怀疑系统侧。"))
         host.addView(col)
-    }
-
-    /**
-     * 四路对照实验：一次把"首行到底取什么"这个变量铺开测完。
-     *
-     * 前六轮每次只改一种写法、等一轮真机反馈，太慢。这里同时发四条普通通知，
-     * 覆盖两个从未同时验证过的维度——资源目录（mipmap 对 drawable）与附加通道
-     * （反射头部图标、largeIcon）。标题自证形式，一张截图即可定位。
-     */
-    private fun sendIconProbe() {
-        val nm = getSystemService(NotificationManager::class.java)
-        runCatching {
-            nm.createNotificationChannel(
-                NotificationChannel(PROBE_CHANNEL, "图标对照实验", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
-        val ic = AppIcon.bitmap(this)
-        var sent = 0
-        // 上一轮四路（mipmap / drawable / 反射 / largeIcon）全部失败，
-        // 说明变量不在目录也不在附加通道，而在图标本身是不是「透明底纯白剪影」。
-        // 这一轮四路围绕剪影这一个变量铺开，其中 B 是已知的错误形式，用作对照组。
-        val cases = listOf(
-            Triple(1, "A 剪影(规范)", R.drawable.ic_stat_audio),
-            Triple(2, "B 彩色方块(对照)", R.mipmap.ic_launcher),
-            Triple(3, "C 剪影+SERVICE类", R.drawable.ic_stat_audio),
-            Triple(4, "D 剪影+反射头部", R.drawable.ic_stat_audio)
-        )
-        for ((id, title, res) in cases) {
-            val b = NotificationCompat.Builder(this, PROBE_CHANNEL)
-                .setContentTitle(title)
-                .setContentText("看这一行左侧是什么图形")
-                .setSmallIcon(res)
-                .setOngoing(false)
-                .setSilent(true)
-                .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-            if (id == 3) b.setCategory(NotificationCompat.CATEGORY_SERVICE)
-            if (id == 4) {
-                val n4 = AppIcon.withHeadIcon(b.build(), this)
-                runCatching { NotificationManagerCompat.from(this).notify(900 + id, n4) }.onSuccess { sent++ }
-                continue
-            }
-            val n = b.build()
-            runCatching { NotificationManagerCompat.from(this).notify(900 + id, n) }.onSuccess { sent++ }
-        }
-        Toast.makeText(this, "已发送 $sent/4 条对照通知，请下拉通知中心截图", Toast.LENGTH_LONG).show()
     }
 
     private fun toBmp(dr: android.graphics.drawable.Drawable, sz: Int): Bitmap {
@@ -718,6 +659,5 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val KEY_PAGE = "audiofang.page"
-        private const val PROBE_CHANNEL = "icon_probe"
     }
 }

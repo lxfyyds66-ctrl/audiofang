@@ -203,7 +203,7 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
         // 首行那一格：另走 API 31+ 的头部图标通道（与上面那条蒙版路径互相独立）
         if (big != null) b.setLargeIcon(big)
-        return AppIcon.withHeadIcon(b.build(), ctx)
+        return b.build()
     }
 
     private fun zoneId(z: Int): Int = when (z) {

@@ -448,16 +448,6 @@ def main():
                    encoding="utf-8").read()
     ma10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
                    encoding="utf-8").read()
-    check("头部图标探针用反射且不影响主流程",
-          'Notification::class.java.getField("options")' in ai10
-          and "runCatching" in ai10 and "return n" in ai10,
-          "setOptions 属 @hide（javap 在 android-34 stub 里查不到），只能反射试探，"
-          "且必须失败即原样返回")
-    check("探针有版本保护", "Build.VERSION.SDK_INT < 31" in ai10,
-          "EXTRA_SMALL_ICON 是 API 31 才有的常量，低版本直接跳过")
-    check("三条通知路径都挂探针",
-          ds10.count("AppIcon.withHeadIcon(") >= 3 and "AppIcon.withHeadIcon(b.build(), ctx)" in an10,
-          "播放、下载汇总、每平台进度三处必须一致")
     # 必须先剥注释：文件里合法记着"v1.6.7 用过 IconCompat"这类历史说明，
     # 按字样判会把注释当代码——这正是本轮要消灭的那类误报
     an10_code = re.sub(r"/\*\*.*?\*/", "", an10, flags=re.S)
@@ -501,23 +491,8 @@ def main():
     # ---- v1.6.12：mipmap 目录 + 四路对照实验 ----
     ma12 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
                    encoding="utf-8").read()
-    check("对照实验只动剪影这一个变量",
 
-          "A 剪影(规范)" in ma12 and "B 彩色方块(对照)" in ma12
 
-          and "C 剪影+SERVICE类" in ma12 and "D 剪影+反射头部" in ma12,
-
-          "上一轮 mipmap/drawable 之争已被否证，本轮必须只测剪影并保留彩色对照组")
-
-    check("对照组用已知的错误形式",
-
-          "Triple(2, \"B 彩色方块(对照)\", R.mipmap.ic_launcher)" in ma12,
-
-          "没有对照组就证明不了是剪影起作用，而不是又一次巧合")
-
-    check("对照实验用独立渠道",
-          'PROBE_CHANNEL = "icon_probe"' in ma12 and "notify(900 + id" in ma12,
-          "不与播放/下载通知抢同一条，避免互相覆盖")
     check("不再断言系统不可控",
           "说明该 ROM 首行不吃应用侧给的图标" not in ma12,
           "上一轮这个结论被用户用同屏第三方应用否证，措辞必须撤回")
@@ -560,12 +535,36 @@ def main():
           all(os.path.exists(os.path.join(res14, "mipmap-" + d, "ic_launcher.png"))
               for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
           "anydpi 与 density 并存时 anydpi 优先，PNG 仍作为低版本兜底")
-    check("对照组仍是彩色方块",
-          '"B 彩色方块(对照)"' in
-          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
-                  encoding="utf-8").read(),
-          "本轮真正的判据是 B 那条：它取 mipmap 图标，若首行出现彩色波形即证明 app 图标已被 SystemUI 取到")
 
+    # ---- v1.6.15：首行槽位不可用，改为放大内容区封面；排查代码已清理 ----
+    nx15 = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    ma15 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
+                   encoding="utf-8").read()
+    ap15 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AppIcon.kt"),
+                   encoding="utf-8").read()
+    an15 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                   encoding="utf-8").read()
+    ds15 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DownloadService.kt"),
+                   encoding="utf-8").read()
+    check("内容区封面已放大到 56dp",
+          "android:id=\"@+id/notifArt\"" in nx15 and '"56dp"' in nx15,
+          "首行那一格是系统的应用图标槽位，塞不进封面，只能把内容区封面做大")
+    check("反射探针已删除",
+          "withHeadIcon" not in ap15 and "withHeadIcon" not in an15 and "withHeadIcon" not in ds15,
+          "写入 API 属 @hide（javap 实测），已确认走不通，留着就是死代码")
+    check("对照实验已清理",
+          "sendIconProbe" not in ma15 and "PROBE_CHANNEL" not in ma15,
+          "四路对照已给出结论，排查代码不该留在发布包里")
+    check("自检面板保留",
+          "buildIconSelfCheck()" in ma15 and "AppIcon.kind(this)" in ma15,
+          "面板显示版本与图标类型，换 ROM 或系统升级后仍可复验，成本极低")
+    check("anydpi 修复未被牵连",
+          os.path.isdir(os.path.join(SRC, "res", "mipmap-anydpi"))
+          and os.path.isdir(os.path.join(SRC, "res", "mipmap-anydpi-v26")),
+          "本轮清理不得回退 v1.6.14 的图标结构修复")
+    check("主通知仍指向剪影小图标",
+          "b.setSmallIcon(R.drawable.ic_stat_audio)" in an15,
+          "状态栏那一格仍需要它，清理探针不应连带删掉")
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0
