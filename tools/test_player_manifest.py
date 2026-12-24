@@ -281,9 +281,9 @@ def main():
           "RemoteViews 拿不到拖动事件，用 12 个等宽点击区实现点哪跳哪")
     check("分区带百分比参数", "EXTRA_PERCENT" in an6 and "zonePi" in an6,
           "点击区要把位置传给服务")
-    check("small icon 兜底不靠判空 build",
-          "smallSet" in an6 and "b.build().smallIcon == null" not in an6,
-          "对 Notification.smallIcon 做 null 判定不可靠")
+    check("小图标只有一条路径",
+          "smallSet" not in an6 and an6.count("setSmallIcon(") == 1,
+          "只保留位图资源 id 这一条路径，不再留判空兜底分支")
 
     nx6 = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
     nx6_code = re.sub(r"<!--.*?-->", "", nx6, flags=re.S)
@@ -348,8 +348,22 @@ def main():
     check("手工跟随跨协议跳转",
           "instanceFollowRedirects = false" in cs7 and 'getHeaderField("Location")' in cs7,
           "跟随跳转只是健壮性；B站真因是明文流量被系统默认禁止，见第 30 条")
-    check("小图标用 app 图标", "appIconBitmap()?.let { ic ->" in an7 and "silhouetteBitmap" not in an7,
-          "用户要求卡片首行与桌面应用图标一致")
+    check("小图标用应用图标资源",
+          "b.setSmallIcon(R.drawable.ic_stat_audio)" in an7 and "setSmallIcon(IconCompat" not in an7,
+          "OriginOS 忽略跨进程位图小图标，只认按密度提供的 PNG 资源 id")
+
+    check("小图标 PNG 已按密度提供",
+
+          all(os.path.exists(os.path.join(SRC, "res", d, "ic_stat_audio.png"))
+
+              for d in ("drawable-mdpi", "drawable-hdpi", "drawable-xhdpi",
+
+                        "drawable-xxhdpi", "drawable-xxxhdpi"))
+
+          and not os.path.exists(os.path.join(SRC, "res", "drawable", "ic_stat_audio.xml")),
+
+          "同名 vector 与 png 并存会让低密度设备取到解析不了的矢量")
+
     check("通知无冗余计数字段", "seq" not in an7 and "latest" not in an7,
           "隐藏刷新字样后这两个字段属于冗余")
     check("空跑处理器已删净",
@@ -371,6 +385,37 @@ def main():
           "setPreEqAllChannelsTo" in fx7 and "isPreEqInUse" in fx7
           and "getPreEqBandByChannelIndex" in fx7 and '"HIFI"' in fx7,
           "精简只动空跑链，均衡器与预设必须原样保留")
+
+    # ---- v1.6.8：跨平台并行调度 + 下载通知小图标 ----
+    en8 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Engine.kt"),
+                  encoding="utf-8").read()
+    ds8 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DownloadService.kt"),
+                  encoding="utf-8").read()
+    check("队列按平台拆分",
+          "ConcurrentHashMap<String, ConcurrentLinkedQueue<JobSpec>>" in en8
+          and "fun poll(platform: String)" in en8,
+          "同平台必须串行、跨平台才能并行")
+    check("每平台一条 worker",
+          'busy.putIfAbsent(p, true)' in ds8 and "spawn()" in ds8,
+          "一个平台同时只能有一条 worker，否则同平台会自相抢队列")
+    check("worker 退出后补拉起",
+          "Engine.hasPending(p)" in ds8 and "finishIfIdle()" in ds8,
+          "收尾时若该平台又有新任务必须重新拉起，否则会留下永远不消费的积压")
+    check("下载通知用应用图标",
+          ds8.count("setSmallIcon(R.drawable.ic_stat_audio)") >= 2
+          and "android.R.drawable" not in ds8,
+          "系统下载箭头在 OriginOS 上同样回落成机器人")
+    check("并行进度互不覆盖",
+          "NOTIF_ID_PLATFORM" in ds8 and "setGroup(GROUP)" in ds8,
+          "多平台共用一条通知会互相盖掉进度")
+    check("抖音串行节奏未被并行破坏",
+          "Random.nextLong(1000, 3000)" in
+          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinDownloader.kt"),
+                  encoding="utf-8").read(),
+          "节流依赖同平台串行，这是并行化必须守住的边界")
+    check("停止按钮仍能中断全部平台",
+          "Engine.cancel()" in ds8 and "for (q in queues.values) q.clear()" in en8,
+          "分队列后 cancel 必须清空所有平台队列")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

@@ -19,7 +19,6 @@ import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
@@ -33,10 +32,9 @@ import androidx.media.app.NotificationCompat as MediaNotificationCompat
  *
  * v1.6.6 按用户真机反馈修四点：
  *
- * 1) 状态栏/卡片行首图标是安卓机器人。原因是 setSmallIcon(资源 id) 里的 vector 带
- *    android:tint，由 system_server 解析时失败，系统直接回落默认图标。
- *    现在传 IconCompat.createWithBitmap() 的**自绘单色剪影位图**，不再依赖对方解析矢量资源。
- *    （状态栏会把小图标当 alpha 蒙版，所以剪影只画白色实心形状，不用渐变与颜色。）
+ * 1) 状态栏/卡片行首图标是安卓机器人。v1.6.5 归因为 vector 带 tint 解析失败，
+ *    v1.6.7 改用跨进程位图仍无效 —— OriginOS 会忽略 IconCompat 位图。
+ *    v1.6.8 起只按密度提供位图资源 id（drawable-xxhdpi 等目录下的 ic_stat_audio.png），与桌面图标同图。
  *
  * 2) 卡片里应用名下面那一格要是原视频缩略图，拿不到时退回应用图标
  *    ——不再用自绘波形占位图，避免出现"第三个陌生的图标"。
@@ -193,19 +191,13 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
 
-        // 卡片首行那一格改用桌面同一个应用图标渲染的位图（用户要求与 app 图标一致）。
-        // 顺带说明：资源 id 形式的 vector 由 system_server 解析，带 android:tint 时
-        // 可能整体失败并回落成系统默认机器人，v1.6.5 看到的就是这个现象。
-        var smallSet = false
-        appIconBitmap()?.let { ic ->
-            runCatching { b.setSmallIcon(IconCompat.createWithBitmap(ic)) }
-                .onSuccess { smallSet = true }
-                .onFailure { Log.w(TAG, "small icon bitmap failed: ${it.message}") }
-        }
-        if (!smallSet) {
-            runCatching { b.setSmallIcon(R.drawable.ic_stat_audio) }
-                .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
-        }
+        // 卡片首行只能用**位图资源 id**。两条更"讲究"的路都在真机上被证明无效：
+        // v1.6.5 用带 android:tint 的 vector，system_server 解析失败；
+        // v1.6.7 用 IconCompat.createWithBitmap(应用图标位图)，OriginOS 直接忽略跨进程位图。
+        // 两次的表现都是回落到系统默认机器人 —— 用户 1.6.7 的截图证实。
+        // 现在按密度给 drawable-xxhdpi 等目录下的 ic_stat_audio.png，与桌面图标同一套图形。
+        runCatching { b.setSmallIcon(R.drawable.ic_stat_audio) }
+            .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
         if (big != null) b.setLargeIcon(big)
         return b.build()
     }
