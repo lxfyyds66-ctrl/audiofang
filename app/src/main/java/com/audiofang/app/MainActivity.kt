@@ -187,8 +187,9 @@ class MainActivity : AppCompatActivity() {
         }
         probe.setOnClickListener { sendIconProbe() }
         col.addView(probe)
-        col.addView(cap("四条通知首行各用一种写法，标题已写明是哪种。哪条显示出音频坊图标，" +
-                        "就说明首行吃的是那一路；四条全是机器人，才轮到怀疑系统侧。"))
+        col.addView(cap("本轮只测一个变量：图标是不是「透明底+纯白剪影」。" +
+                        "A/C/D 用剪影，B 用之前的彩色方块作对照。若 A/C/D 正常而 B 是机器人，" +
+                        "就证明规范才是原因；四条全是机器人，才轮到怀疑系统侧。"))
         host.addView(col)
     }
 
@@ -208,11 +209,14 @@ class MainActivity : AppCompatActivity() {
         }
         val ic = AppIcon.bitmap(this)
         var sent = 0
+        // 上一轮四路（mipmap / drawable / 反射 / largeIcon）全部失败，
+        // 说明变量不在目录也不在附加通道，而在图标本身是不是「透明底纯白剪影」。
+        // 这一轮四路围绕剪影这一个变量铺开，其中 B 是已知的错误形式，用作对照组。
         val cases = listOf(
-            Triple(1, "A 首行=mipmap", R.mipmap.ic_launcher),
-            Triple(2, "B 首行=drawable", R.drawable.ic_stat_audio),
-            Triple(3, "C mipmap+反射头部", R.mipmap.ic_launcher),
-            Triple(4, "D mipmap+largeIcon", R.mipmap.ic_launcher)
+            Triple(1, "A 剪影(规范)", R.drawable.ic_stat_audio),
+            Triple(2, "B 彩色方块(对照)", R.mipmap.ic_launcher),
+            Triple(3, "C 剪影+SERVICE类", R.drawable.ic_stat_audio),
+            Triple(4, "D 剪影+反射头部", R.drawable.ic_stat_audio)
         )
         for ((id, title, res) in cases) {
             val b = NotificationCompat.Builder(this, PROBE_CHANNEL)
@@ -223,8 +227,13 @@ class MainActivity : AppCompatActivity() {
                 .setSilent(true)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
-            if (id == 4) ic?.let { b.setLargeIcon(it) }
-            val n = if (id == 3) AppIcon.withHeadIcon(b.build(), this) else b.build()
+            if (id == 3) b.setCategory(NotificationCompat.CATEGORY_SERVICE)
+            if (id == 4) {
+                val n4 = AppIcon.withHeadIcon(b.build(), this)
+                runCatching { NotificationManagerCompat.from(this).notify(900 + id, n4) }.onSuccess { sent++ }
+                continue
+            }
+            val n = b.build()
             runCatching { NotificationManagerCompat.from(this).notify(900 + id, n) }.onSuccess { sent++ }
         }
         Toast.makeText(this, "已发送 $sent/4 条对照通知，请下拉通知中心截图", Toast.LENGTH_LONG).show()

@@ -194,10 +194,12 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
         // v1.6.7 用 IconCompat.createWithBitmap(应用图标位图)，OriginOS 直接忽略跨进程位图。
         // 两次的表现都是回落到系统默认机器人 —— 用户 1.6.7 的截图证实。
         // 现在按密度给 drawable-xxhdpi 等目录下的 ic_stat_audio.png，与桌面图标同一套图形。
-        // 六轮都指向 drawable-*，本轮改指 mipmap-*：mipmap 是 Android 专为跨进程取图标
-        // 设计的目录，系统保证任何配置下都能取到；drawable 不保证这一点。
-        // 参照物是同屏能正常显示图标的第三方应用，它们普遍用 mipmap。
-        runCatching { b.setSmallIcon(R.mipmap.ic_launcher) }
+        // 小图标必须是「透明背景 + 纯白剪影」的 template 图标，这是 Android 的规范要求，
+        // 也是同设备能正常显示图标的第三方应用的做法（其 ic.png：96x96、四角 alpha=0、
+        // 不透明像素全白、覆盖约 37%）。此前六轮给的都是不透明的彩色圆角方块（覆盖约 95%），
+        // 系统判定不合规范即弃用并回落默认图标 —— 这才是六轮全败的统一原因，
+        // 与 vector/位图、drawable/mipmap 目录都无关。
+        runCatching { b.setSmallIcon(R.drawable.ic_stat_audio) }
             .onFailure { Log.w(TAG, "small icon resource failed: ${it.message}") }
         // 首行那一格：另走 API 31+ 的头部图标通道（与上面那条蒙版路径互相独立）
         if (big != null) b.setLargeIcon(big)

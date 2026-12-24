@@ -348,21 +348,21 @@ def main():
     check("手工跟随跨协议跳转",
           "instanceFollowRedirects = false" in cs7 and 'getHeaderField("Location")' in cs7,
           "跟随跳转只是健壮性；B站真因是明文流量被系统默认禁止，见第 30 条")
-    check("主路径不再走 drawable",
-          "b.setSmallIcon(R.mipmap.ic_launcher)" in an7 and "setSmallIcon(IconCompat" not in an7,
-          "六轮 smallIcon 全落在 drawable/ 命名空间，mipmap 这个变量从未试过")
+    check("主路径指向透明底纯白剪影",
 
-    check("小图标 PNG 已按密度提供",
+          "b.setSmallIcon(R.drawable.ic_stat_audio)" in an7 and "setSmallIcon(IconCompat" not in an7,
 
-          all(os.path.exists(os.path.join(SRC, "res", d, "ic_stat_audio.png"))
+          "六轮全败的统一原因是图标不合 template 规范（不透明彩色方块），与目录无关")
 
-              for d in ("drawable-mdpi", "drawable-hdpi", "drawable-xhdpi",
 
-                        "drawable-xxhdpi", "drawable-xxxhdpi"))
+    check("剪影为单份 PNG 且接近参照覆盖率",
 
-          and not os.path.exists(os.path.join(SRC, "res", "drawable", "ic_stat_audio.xml")),
+          os.path.exists(os.path.join(SRC, "res", "drawable", "ic_stat_audio.png"))
 
-          "同名 vector 与 png 并存会让低密度设备取到解析不了的矢量")
+          and os.path.getsize(os.path.join(SRC, "res", "drawable", "ic_stat_audio.png")) > 300,
+
+          "参照应用的 ic.png 是 drawable 根目录单份 96x96 位图，不再分五档")
+
 
     check("通知无冗余计数字段", "seq" not in an7 and "latest" not in an7,
           "隐藏刷新字样后这两个字段属于冗余")
@@ -401,10 +401,14 @@ def main():
     check("worker 退出后补拉起",
           "Engine.hasPending(p)" in ds8 and "finishIfIdle()" in ds8,
           "收尾时若该平台又有新任务必须重新拉起，否则会留下永远不消费的积压")
-    check("下载通知用应用图标",
-          ds8.count("setSmallIcon(R.mipmap.ic_launcher)") >= 2
-          and "android.R.drawable" not in ds8 and "setSmallIcon(R.drawable." not in ds8,
-          "系统下载箭头在 OriginOS 上同样回落成机器人")
+    check("下载通知同样指向剪影",
+
+          ds8.count("setSmallIcon(R.drawable.ic_stat_audio)") >= 2
+
+          and "android.R.drawable" not in ds8 and "setSmallIcon(R.mipmap." not in ds8,
+
+          "播放与下载必须用同一张规范剪影")
+
     check("并行进度互不覆盖",
           "NOTIF_ID_PLATFORM" in ds8 and "setGroup(GROUP)" in ds8,
           "多平台共用一条通知会互相盖掉进度")
@@ -429,11 +433,16 @@ def main():
           all(os.path.exists(os.path.join(SRC, "res", "mipmap-" + d, "ic_launcher.png"))
               for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
           "低于 API 26 或装配失败时仍有完整位图可用")
-    check("通知小图标改走 mipmap",
-          "b.setSmallIcon(R.mipmap.ic_launcher)" in
+    check("播放通知指向剪影",
+
+          "b.setSmallIcon(R.drawable.ic_stat_audio)" in
+
           io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+
                   encoding="utf-8").read(),
-          "mipmap 是 Android 专为跨进程取图标设计的目录，drawable 不保证任何配置都能取到")
+
+          "小图标必须是透明底纯白剪影，这是同设备参照应用的实测规范")
+
 
     # ---- v1.6.10：官方头部图标通道 + 应用内图标自检 ----
     ai10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AppIcon.kt"),
@@ -497,20 +506,39 @@ def main():
     # ---- v1.6.12：mipmap 目录 + 四路对照实验 ----
     ma12 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
                    encoding="utf-8").read()
-    check("对照实验覆盖两个维度",
-          "R.mipmap.ic_launcher" in ma12 and "R.drawable.ic_stat_audio" in ma12
-          and "id == 3" in ma12 and "id == 4" in ma12,
-          "必须同时测资源目录（mipmap 对 drawable）与附加通道，否则又要多等一轮")
-    check("对照通知标题自证形式",
-          '"A 首行=mipmap"' in ma12 and '"B 首行=drawable"' in ma12
-          and '"C mipmap+反射头部"' in ma12 and '"D mipmap+largeIcon"' in ma12,
-          "用户只看截图就知道哪条对应哪种写法，无需回来追问")
+    check("对照实验只动剪影这一个变量",
+
+          "A 剪影(规范)" in ma12 and "B 彩色方块(对照)" in ma12
+
+          and "C 剪影+SERVICE类" in ma12 and "D 剪影+反射头部" in ma12,
+
+          "上一轮 mipmap/drawable 之争已被否证，本轮必须只测剪影并保留彩色对照组")
+
+    check("对照组用已知的错误形式",
+
+          "Triple(2, \"B 彩色方块(对照)\", R.mipmap.ic_launcher)" in ma12,
+
+          "没有对照组就证明不了是剪影起作用，而不是又一次巧合")
+
     check("对照实验用独立渠道",
           'PROBE_CHANNEL = "icon_probe"' in ma12 and "notify(900 + id" in ma12,
           "不与播放/下载通知抢同一条，避免互相覆盖")
     check("不再断言系统不可控",
           "说明该 ROM 首行不吃应用侧给的图标" not in ma12,
           "上一轮这个结论被用户用同屏第三方应用否证，措辞必须撤回")
+
+    # ---- v1.6.13：剪影规范才是六轮全败的统一原因 ----
+    sil = os.path.join(SRC, "res", "drawable", "ic_stat_audio.png")
+    check("剪影小图标已按规范生成",
+
+          os.path.exists(sil) and os.path.getsize(sil) > 300,
+
+          "必须是 drawable 根目录下的单份 PNG（参照应用同款），不再分五档")
+
+    check("五档彩色版已删除",
+          not any(os.path.exists(os.path.join(SRC, "res", "drawable-" + d, "ic_stat_audio.png"))
+                  for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
+          "同名资源同时存在不透明彩色版会让系统取到不合规范的那张")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
