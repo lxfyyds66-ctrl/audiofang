@@ -367,9 +367,16 @@ def main():
           and not os.path.exists(os.path.join(SRC, "java", "com", "audiofang", "app",
                                               "BinauralAudioProcessor.kt")),
           "强度恒为 0 的处理器仍挂在音频链上属于每帧白跑")
-    check("服务回到默认渲染器",
-          "DefaultRenderersFactory" not in sv7 and "renderersFactory" not in sv7,
-          "自定义工厂只为挂那个空跑处理器而存在，删掉同时恢复 offload")
+    check("渲染工厂只为交叉馈送而存在",
+          "setRenderersFactory" in sv7 and "Crossfeed.processor" in sv7
+          and "MediaCodecAudioRenderer" in sv7,
+          "v1.6.7 曾删掉自定义工厂以恢复 offload；v1.8.1 为挂 crossfeed 重新引入，"
+          "但它唯一的职责就是提供 AudioProcessor 注入点，不再是空跑链")
+    check("重新引入工厂的代价已声明",
+          "offload" in sv7 or "offload" in
+          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                  encoding="utf-8").read(),
+          "自定义处理器会放弃 offload 路径，功耗代价必须写在代码注释或界面上，不能藏着")
     check("coverMap 死代码已删", "coverMap" not in pf7 and "coverMap" not in cs7,
           "只写不读的存储属于冗余")
     check("诊断死函数已删",
@@ -670,6 +677,43 @@ def main():
     check("齿音抑制是近似不是 de-esser",
           "Deesser" not in fx18_code,
           "android-34 的 DynamicsProcessing 没有 Deesser 类，只能以高频带压缩近似，不许假装调用过")
+
+    # ---- v1.8.1：交叉馈送 ----
+    cfx = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Crossfeed.kt"),
+                  encoding="utf-8").read()
+    sv18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                   encoding="utf-8").read()
+    sa18b = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                    encoding="utf-8").read()
+    pf18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                   encoding="utf-8").read()
+    check("交叉馈送挂在渲染链上",
+          "setRenderersFactory" in sv18 and "buildAudioRenderers" in sv18
+          and "Crossfeed.processor" in sv18 and "MediaCodecAudioRenderer" in sv18,
+          "1.4.1 的 Builder 没有 setAudioProcessors，只能重写 buildAudioRenderers 注入")
+    check("非 16bit 立体声一律透传",
+          "ENCODING_PCM_16BIT" in cfx and "channelCount != 2" in cfx and "working = false" in cfx,
+          "格式不合就原样搬字节，音效绝不能把播放弄坏")
+    check("强度 0 逐样本旁路",
+          "if (mix <= 0f)" in cfx,
+          "为 0 时不改变样本，调滑杆不需要重建音频链")
+    check("生效状态用帧数自证",
+          "framesProcessed" in cfx and "Crossfeed.status()" in sa18b and "noteFrames" in cfx,
+          "延续回读纪律：不拿「没抛异常」当生效证据，要能看到真处理过多少帧")
+    check("交叉馈送有滑杆与加减按钮",
+          "cfSeek = makeSeek(Crossfeed.MAX)" in sa18b
+          and 'stepButton("−", 4) { nudgeCrossfeed(-cfStep) }' in sa18b
+          and 'stepButton("+", 4) { nudgeCrossfeed(cfStep) }' in sa18b,
+          "用户要求与 EQ 同样的滑杆 + 加减号调节")
+    check("状态显示在滑杆上方",
+          sa18b.find("cfStatus = text(") < sa18b.find("cfSeek = makeSeek("),
+          "用户明确要求在上面显示是否生效")
+    check("独立存储不影响 EQ",
+          "var crossfeed: Int" in pf18 and "Crossfeed.level = Prefs.crossfeed" in sv18,
+          "交叉馈送单独存一项，改它不该动频段增益或处理组合")
+    check("功耗代价如实写在界面",
+          "offload" in sa18b,
+          "挂自定义处理器会放弃 offload，必须让用户知道代价，不能只报收益")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

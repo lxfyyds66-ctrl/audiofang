@@ -28,6 +28,11 @@ class SoundActivity : AppCompatActivity() {
     private lateinit var bandsBox: LinearLayout
     private lateinit var presetsBox: LinearLayout
     private lateinit var styleBox: LinearLayout
+    private lateinit var cfSeek: SeekBar
+    private lateinit var cfVal: TextView
+    private lateinit var cfStatus: TextView
+    private lateinit var cfStepBox: LinearLayout
+    private var cfStep = 50
     private lateinit var stepBox: LinearLayout
     private lateinit var customBox: LinearLayout
     // 精调步长：滑杆在手机上很难停在想要的小数上，给 ± 按钮做步进
@@ -78,6 +83,28 @@ class SoundActivity : AppCompatActivity() {
             "分频点由本机接受的范围决定，下方自检行会写明是否真的生效。",
             11f, false, bottom = 4))
 
+        col.addView(text("交叉馈送（耳机近场定位）", 14f, true, top = 12, bottom = 2))
+        cfStatus = text("生效状态：待确认", 12f, false, bottom = 2)
+        col.addView(cfStatus)
+        cfStepBox = rowContainer(wrap = true)
+        col.addView(cfStepBox)
+        val cfLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        cfLine.addView(stepButton("−", 4) { nudgeCrossfeed(-cfStep) })
+        cfSeek = makeSeek(Crossfeed.MAX) { applyCrossfeed() }
+        cfLine.addView(cfSeek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        cfLine.addView(stepButton("+", 4) { nudgeCrossfeed(cfStep) })
+        cfVal = text("0%", 12f, false, width = dp(46))
+        (cfVal.layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
+        cfLine.addView(cfVal)
+        col.addView(cfLine)
+        col.addView(text(
+            "把对侧声道经低通+全通+约 0.55ms 延迟后小比例馈入本侧，让声像从颅内移到头外；" +
+            "强度 0 时逐字节原样透传。注意：为挂这个处理器会放弃 offload 播放，功耗略增。",
+            11f, false, bottom = 4))
+
         col.addView(text("频段增益", 14f, true, top = 12, bottom = 4))
         col.addView(text("精调步长", 12f, true, bottom = 2))
         stepBox = rowContainer(wrap = true)
@@ -115,6 +142,7 @@ class SoundActivity : AppCompatActivity() {
         super.onResume()
         // 服务创建时 AudioTrack 可能还不存在，导致 DP 没挂上；进页面补一次再渲染
         AudioFx.recheck()
+        Crossfeed.applyFromPrefs()
         render()
     }
 
@@ -137,6 +165,7 @@ class SoundActivity : AppCompatActivity() {
         renderPresets()
         renderStyles()
         renderSteps()
+        renderCrossfeed()
         renderCustom()
         val cur = AudioFx.current()
     }
@@ -218,6 +247,33 @@ class SoundActivity : AppCompatActivity() {
         val clamped = cur.coerceIn(lo, hi)
         bar.progress = pctOf(clamped, lo, hi)
         applyEdits()
+    }
+
+    /** 渲染交叉馈送的滑杆、步长 chip 与生效状态 */
+    private fun renderCrossfeed() {
+        cfSeek.progress = Prefs.crossfeed
+        cfVal.text = (Prefs.crossfeed / 10).toString() + "%"
+        cfStepBox.removeAllViews()
+        listOf(10, 50, 100).forEach { st ->
+            val lab = if (st == 10) "1%" else if (st == 50) "5%" else "10%"
+            cfStepBox.addView(chip(lab, cfStep == st, true) { cfStep = st; renderCrossfeed() })
+        }
+        cfStatus.text = "生效状态：" + Crossfeed.status()
+    }
+
+    private fun applyCrossfeed() {
+        val v = cfSeek.progress.coerceIn(0, Crossfeed.MAX)
+        Prefs.crossfeed = v
+        Crossfeed.level = v
+        Crossfeed.resetStats()
+        renderCrossfeed()
+    }
+
+    private fun nudgeCrossfeed(delta: Int) {
+        val v = (Prefs.crossfeed + delta).coerceIn(0, Crossfeed.MAX)
+        Prefs.crossfeed = v
+        Crossfeed.level = v
+        renderCrossfeed()
     }
 
     private fun renderCustom() {

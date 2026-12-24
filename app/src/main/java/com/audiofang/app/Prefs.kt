@@ -58,6 +58,14 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getString("ytCookie", "") ?: "" else ""
         set(v) { sp.edit().putString("ytCookie", v).apply() }
 
+    /**
+     * 交叉馈送强度 0..1000（对应馈入比例 0..45%）。
+     * 与 EQ 档位、处理组合彼此独立，单独存一项，改它不影响另外两个。
+     */
+    var crossfeed: Int
+        get() = if (::sp.isInitialized) sp.getInt("crossfeed", 0) else 0
+        set(v) { sp.edit().putInt("crossfeed", v).apply() }
+
     private const val doneKey = "doneKeys"
 
     /** 该条目此前是否已成功下载过（按平台:ID 记录，与文件名无关）。 */

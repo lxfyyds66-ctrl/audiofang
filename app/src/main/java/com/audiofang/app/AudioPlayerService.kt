@@ -19,6 +19,14 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.ArrayList
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 
 /**
  * 后台播放服务。
@@ -35,9 +43,16 @@ import com.google.common.util.concurrent.ListenableFuture
  * 3) ±15 秒通过 setCustomLayout 的自定义 SessionCommand 注入系统卡片，
  *    命令回调挂在 MediaSession.Callback 上（MediaSessionService 本身没有 onCustomCommand）。
  *
- * v1.6.7 起音频链回到默认渲染器：空间感可调项已按要求移除，
- * 原先为它挂的自定义 AudioProcessor 属于每帧白跑，故整条删除，
- * 顺带恢复 offload 省电路径；均衡器仍走 DynamicsProcessing（挂在 audioSession 上）。
+ * v1.6.7 曾把音频链回到默认渲染器：当时移除了空间感可调项，原先为它挂的自定义
+ * AudioProcessor 属于每帧白跑，整条删掉后顺带恢复了 offload 省电路径。
+ *
+ * v1.8.1 又改回自定义渲染工厂，但原因不同且必须写清：交叉馈送是采样级立体声矩阵，
+ * 系统效果器（DynamicsProcessing）没有这个能力，而 media3 1.4.1 的 ExoPlayer.Builder
+ * 也没有 setAudioProcessors，唯一的注入点是重写 buildAudioRenderers。
+ * 代价如实记录：挂自定义 AudioProcessor 后播放器放弃 offload 路径，后台播放功耗略增；
+ * 与 v1.6.7 删掉的那条链的区别是——那个处理器强度恒为 0（白跑），这个真在加工样本，
+ * 且强度为 0 时逐字节透传、不改变信号。均衡器仍走 DynamicsProcessing，挂在 audioSession 上，
+ * 与本渲染链彼此独立。
  */
 class AudioPlayerService : MediaSessionService() {
     private var session: MediaSession? = null
@@ -193,6 +208,30 @@ class AudioPlayerService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
+            // 交叉馈送是采样级立体声矩阵，系统效果器没有这个能力，只能挂在 Media3 渲染链上。
+            // 不重写 buildAudioRenderers 就没法注入 AudioProcessor（1.4.1 的
+            // ExoPlayer.Builder 没有 setAudioProcessors，DefaultRenderersFactory 也没有）。
+            // 代价如实说明：加了自定义处理器，播放器会放弃 offload 路径，功耗略升。
+            .setRenderersFactory(object : DefaultRenderersFactory(this) {
+                override fun buildAudioRenderers(
+                    context: Context,
+                    extensionRendererMode: Int,
+                    mediaCodecSelector: MediaCodecSelector,
+                    enableDecoderFallback: Boolean,
+                    audioSink: AudioSink,
+                    handler: Handler,
+                    eventListener: AudioRendererEventListener,
+                    renderers: ArrayList<Renderer>
+                ) {
+                    renderers.add(
+                        MediaCodecAudioRenderer(
+                            context, mediaCodecSelector, handler, eventListener,
+                            AudioCapabilities.getCapabilities(context),
+                            Crossfeed.processor
+                        )
+                    )
+                }
+            })
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -205,6 +244,7 @@ class AudioPlayerService : MediaSessionService() {
             .build()
         // ExoPlayer 的 audioSessionId 要等 AudioTrack 建好才有效，首次可能是 0，
         // 挂错会话就是"效果器建了但完全没作用"，所以状态变化时再补挂一次（attach 幂等）
+        Crossfeed.level = Prefs.crossfeed
         AudioFx.attach(player.audioSessionId)
         player.addListener(listener)
         // 自绘通知层：OriginOS 只在这层存在时才画出进度线与自定义按钮，
@@ -256,3 +296,11 @@ class AudioPlayerService : MediaSessionService() {
         const val ACTION_SEEK = "com.audiofang.app.action.SEEK_PERCENT"
     }
 }
+
+
+
+
+
+
+
+
