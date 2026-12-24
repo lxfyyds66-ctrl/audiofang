@@ -355,13 +355,8 @@ def main():
           "六轮全败的统一原因是图标不合 template 规范（不透明彩色方块），与目录无关")
 
 
-    check("剪影为单份 PNG 且接近参照覆盖率",
-
-          os.path.exists(os.path.join(SRC, "res", "drawable", "ic_stat_audio.png"))
-
-          and os.path.getsize(os.path.join(SRC, "res", "drawable", "ic_stat_audio.png")) > 300,
-
-          "参照应用的 ic.png 是 drawable 根目录单份 96x96 位图，不再分五档")
+    # 注：剪影规范假设已在 v1.6.14 被真机否证（四条对照通知首行全为机器人）
+    # 剪影仍保留（状态栏那一格需要），但不再作为首行修复的判据
 
 
     check("通知无冗余计数字段", "seq" not in an7 and "latest" not in an7,
@@ -480,11 +475,11 @@ def main():
 
     # ---- v1.6.11：首行失败的真正位置是跨进程 inflate，必须去掉 XML 装配 ----
     res11 = os.path.join(SRC, "res")
-    check("不再有跨进程 XML 图标装配",
-          os.path.isdir(os.path.join(res11, "mipmap-anydpi-v26")) is False
-          and not any(f.startswith("mipmap-anydpi") for f in os.listdir(res11)),
-          "通知首行由 SystemUI 进程 inflate 我们的 XML，失败即回落框架内置蓝底机器人；"
-          "真机自检已证明本进程画得出、对方画不出")
+    check("anydpi 与 density 两种形态并存",
+          os.path.isdir(os.path.join(res11, "mipmap-anydpi"))
+          and os.path.isdir(os.path.join(res11, "mipmap-anydpi-v26"))
+          and os.path.isdir(os.path.join(res11, "mipmap-xxhdpi")),
+          "参照项目靠 anydpi 正常显示，v1.6.11 把它删光反而失败；PNG 保留作低版本兜底")
     check("图标只剩位图一种形态",
           all(os.path.exists(os.path.join(res11, "mipmap-" + d, n))
               for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
@@ -529,16 +524,47 @@ def main():
 
     # ---- v1.6.13：剪影规范才是六轮全败的统一原因 ----
     sil = os.path.join(SRC, "res", "drawable", "ic_stat_audio.png")
-    check("剪影小图标已按规范生成",
-
-          os.path.exists(sil) and os.path.getsize(sil) > 300,
-
-          "必须是 drawable 根目录下的单份 PNG（参照应用同款），不再分五档")
+    # 注：剪影规范假设已在 v1.6.14 被真机否证（四条对照通知首行全为机器人）
+    # 剪影仍保留（状态栏那一格需要），但不再作为首行修复的判据
 
     check("五档彩色版已删除",
           not any(os.path.exists(os.path.join(SRC, "res", "drawable-" + d, "ic_stat_audio.png"))
                   for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
           "同名资源同时存在不透明彩色版会让系统取到不合规范的那张")
+
+    # ---- v1.6.14：图标必须同时提供 anydpi 自包含矢量（对齐参照项目结构） ----
+    res14 = os.path.join(SRC, "res")
+    ad14 = os.path.join(res14, "mipmap-anydpi", "ic_launcher.xml")
+    av14 = os.path.join(res14, "mipmap-anydpi-v26", "ic_launcher.xml")
+    check("anydpi 自包含矢量已提供",
+          os.path.exists(ad14) and "<vector" in io.open(ad14, encoding="utf-8").read(),
+          "参照项目只有 anydpi 两组 XML、没有任何 density PNG，而首行能正常显示；"
+          "我们 v1.6.11 把 anydpi 删光只留 density PNG，是唯一还没试过的结构差异")
+    check("round 也有 anydpi 版本",
+          os.path.exists(os.path.join(res14, "mipmap-anydpi", "ic_launcher_round.xml")),
+          "清单声明了 roundIcon，两条路径都要有不限定版本的实体")
+    # 必须先剥 XML 注释：这些文件的注释里合法写着「不用 aapt:attr」，按字样判会自己误报
+    def strip_xml(path):
+        return re.sub(r"<!--.*?-->", "", io.open(path, encoding="utf-8").read(), flags=re.S)
+
+    check("图层矢量不含 aapt:attr",
+          all("aapt:attr" not in strip_xml(f) for f in (av14, ad14,
+              os.path.join(res14, "drawable", "ic_launcher_bg_solid.xml"),
+              os.path.join(res14, "drawable", "ic_launcher_wave.xml"))),
+          "aapt:attr 是编译期语法，跨进程按框架 VectorDrawable 解析风险最高；参照项目实测为 0 处")
+    check("adaptive 三层齐备",
+          all(x in io.open(av14, encoding="utf-8").read()
+              for x in ("<background ", "<foreground ", "<monochrome ")),
+          "对齐参照项目的三层结构（它 monochrome 复用前景）")
+    check("density PNG 兜底未被删除",
+          all(os.path.exists(os.path.join(res14, "mipmap-" + d, "ic_launcher.png"))
+              for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
+          "anydpi 与 density 并存时 anydpi 优先，PNG 仍作为低版本兜底")
+    check("对照组仍是彩色方块",
+          '"B 彩色方块(对照)"' in
+          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
+                  encoding="utf-8").read(),
+          "本轮真正的判据是 B 那条：它取 mipmap 图标，若首行出现彩色波形即证明 app 图标已被 SystemUI 取到")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

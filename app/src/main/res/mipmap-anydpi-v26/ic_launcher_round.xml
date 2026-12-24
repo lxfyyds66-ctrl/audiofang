@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- adaptive 装配：三层全是纯色矢量（背景纯色铺满、前景声波、monochrome 复用声波）。
+     刻意对齐参照项目的结构——它有 anydpi 与 anydpi-v26 两组，且没有任何 density PNG。
+     我们的 density PNG 保留作低版本与兜底。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bg_solid" />
+    <foreground android:drawable="@drawable/ic_launcher_wave" />
+    <monochrome android:drawable="@drawable/ic_launcher_wave" />
+</adaptive-icon>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 不限定 API 版本的自包含图标（参照 Bettbox 的 mipmap-anydpi 同名结构）。
+     与 anydpi-v26 的 adaptive-icon 不同，这里是一张完整独立的矢量图，
+     读取方不需要 inflate 多层组合——这正是本进程画得出、SystemUI 画不出时
+     最可能缺的一环。纯色 fillColor，不用 aapt:attr 渐变。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF2B53C9"
+        android:pathData="M24,8h60a16,16 0 0 1,16 16v60a16,16 0 0 1,-16 16h-60a16,16 0 0 1,-16,-16v-60a16,16 0 0 1,16,-16z" />
+    <path
+        android:pathData="M33,46L33,62"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M43.5,38L43.5,70"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,30L54,78"
+        android:strokeColor="#FF9BF2E4"
+        android:strokeWidth="8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M64.5,40L64.5,68"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M75,48L75,60"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round" />
+</vector>
