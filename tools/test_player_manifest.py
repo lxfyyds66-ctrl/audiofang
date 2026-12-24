@@ -715,6 +715,62 @@ def main():
           "offload" in sa18b,
           "挂自定义处理器会放弃 offload，必须让用户知道代价，不能只报收益")
 
+    # ---- v1.8.2：收藏读取修复 + 播放顺序 + 定时关闭 ----
+    fv18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Favorites.kt"),
+                   encoding="utf-8").read()
+    pm18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayMode.kt"),
+                   encoding="utf-8").read()
+    pf18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                   encoding="utf-8").read()
+    sv18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                   encoding="utf-8").read()
+    an18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                   encoding="utf-8").read()
+    pg18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                   encoding="utf-8").read()
+    nx18 = io.open(os.path.join(SRC, "res", "layout", "notif_audio.xml"), encoding="utf-8").read()
+    pl18 = io.open(os.path.join(SRC, "res", "layout", "page_player.xml"), encoding="utf-8").read()
+
+    check("收藏 id 读取用对了重载",
+          "ia.optLong(k, -1L)" in fv18 and "ia.optLong(-1)" not in fv18,
+          "optLong(-1) 把 -1 当成数组下标，越界恒返回 0，导致收藏写得进读不出")
+    check("收藏清理有防误删护栏",
+          "if (aliveIds.isEmpty()) return" in fv18 and "if (!trusted) return" in fv18
+          and "if (data.isNotEmpty())" in pg18,
+          "解析失败或查询返回空时不能把「读不出」当成「文件没了」而清空用户收藏")
+    check("播放顺序不自己编号",
+          "Player.REPEAT_MODE_OFF" in pm18 and "Player.REPEAT_MODE_ALL" in pm18
+          and "Player.REPEAT_MODE_ONE" in pm18
+          and "intArrayOf(OFF, ALL, ONE)" not in pm18,
+          "media3 实际是 ONE=1、ALL=2，与直觉相反，必须引用常量而非硬编码")
+    check("顺序与定时在 app 和通知都能调",
+          "R.id.notifMode" in an18 and "R.id.notifSleep" in an18
+          and "btnMode.setOnClickListener" in pg18 and "btnSleep.setOnClickListener" in pg18,
+          "用户要求两处都能改")
+    check("通知布局两排按钮都在",
+          "notifMode" in nx18 and "notifSleep" in nx18,
+          "控件加了但布局没落地是这类问题最常见的翻车点")
+    check("播放页布局入口在",
+          "btnMode" in pl18 and "btnSleep" in pl18,
+          "findViewById 找不到会直接崩，必须同源核对")
+    check("状态单向从播放器读",
+          "Prefs.repeatMode = mode" in sv18 and "onRepeatModeChanged" in sv18
+          and "PlayMode.label(c.repeatMode)" in pg18,
+          "界面另存一份状态就会与播放器打架，通知和 app 显示会不一致")
+    check("定时到点只暂停不释放",
+          "expired()" in sv18 and "SleepTimer.cancel()" in sv18,
+          "到点应该是暂停，用户醒来还能接着听")
+    check("播完当前由换曲事件触发",
+          "if (SleepTimer.afterTrack)" in sv18,
+          "这个语义只能挂在 onMediaItemTransition 上，倒计时代不到")
+    check("定时剩余在播放页自走",
+          "btnSleep.text = SleepTimer.label()" in pg18,
+          "暂停时没有播放器事件，不靠 tick 自己刷就看不到秒数在动")
+    check("新增持久化不碰既有字段",
+          "var repeatMode: Int" in pf18 and "var sleepMinutes: Int" in pf18
+          and "var favJson: String" in pf18 and "var soundStyle: String" in pf18,
+          "收藏与音效的既有存储不能被本轮改动牵连")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

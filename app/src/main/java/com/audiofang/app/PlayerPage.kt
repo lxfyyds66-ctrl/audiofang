@@ -55,6 +55,8 @@ class PlayerPage(
     private val btnPlayPause: ImageButton = root.findViewById(R.id.btnPlayPause)
     private val btnPrev: ImageButton = root.findViewById(R.id.btnPrev)
     private val btnNext: ImageButton = root.findViewById(R.id.btnNext)
+    private val btnMode: android.widget.TextView = root.findViewById(R.id.btnMode)
+    private val btnSleep: android.widget.TextView = root.findViewById(R.id.btnSleep)
     private val collectionRow: LinearLayout = root.findViewById(R.id.collectionRow)
     private val collectionScroll: View = root.findViewById(R.id.collectionScroll)
 
@@ -84,6 +86,12 @@ class PlayerPage(
             }
         }
         btnNext.setOnClickListener { withController { it.seekToNext() } }
+        // 播放顺序只改 controller：会回调到服务的 onRepeatModeChanged 统一落盘并刷通知，
+        // 界面自己不去写 Prefs，否则两处状态会打架
+        btnMode.setOnClickListener {
+            withController { c -> runCatching { c.repeatMode = PlayMode.next(c.repeatMode) } }
+        }
+        btnSleep.setOnClickListener { askSleep() }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) timeText.text =
@@ -167,9 +175,29 @@ class PlayerPage(
         override fun onEvents(player: Player, events: Player.Events) = syncFromPlayer()
     }
 
+    /** 定时关闭：选档位后广播给服务，由服务在播放循环里判定到点 */
+    private fun askSleep() {
+        AlertDialog.Builder(activity)
+            .setTitle("定时关闭")
+            .setItems(SleepTimer.choiceLabels().toTypedArray()) { _, which ->
+                val v = SleepTimer.choiceValues()[which]
+                val i = android.content.Intent(AudioPlayerService.ACTION_SLEEP_SET)
+                    .setPackage(activity.packageName)
+                    .putExtra(AudioPlayerService.EXTRA_SLEEP, v)
+                activity.sendBroadcast(i)
+                SleepTimer.start(v)
+                btnSleep.text = SleepTimer.label()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun syncFromPlayer() {
         val c = controller ?: return
         btnPlayPause.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        // 顺序标签一律从播放器读，不在界面里另存一份
+        btnMode.text = "顺序：" + PlayMode.label(c.repeatMode)
+        btnSleep.text = SleepTimer.label()
         val idx = c.currentMediaItemIndex
         val item = c.currentMediaItem
         nowPlaying.text = when {
@@ -183,6 +211,8 @@ class PlayerPage(
 
     private val tick = object : Runnable {
         override fun run() {
+            // 定时剩余秒数要在播放页自己走，不能等播放器事件（暂停时没有事件）
+            btnSleep.text = SleepTimer.label()
             val c = controller
             if (c != null && c.duration > 0) {
                 seek.progress = c.currentPosition.toInt()
@@ -203,7 +233,8 @@ class PlayerPage(
             val data = withContext(Dispatchers.IO) { AudioLibrary.list(activity) }
             all = data
             loading = false
-            withContext(Dispatchers.IO) { Favorites.prune(data.map { it.id }.toSet()) }
+            if (data.isNotEmpty())
+                withContext(Dispatchers.IO) { Favorites.prune(data.map { it.id }.toSet()) }
             render()
         }
     }

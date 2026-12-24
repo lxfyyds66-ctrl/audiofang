@@ -264,4 +264,40 @@
             android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- 第二排：播放顺序 / 定时关闭。
+         用文字而不是图标：这两个控件的状态本身就是字（"列表循环"、"定时 28:15"），
+         换成图标反而读不出当前是什么档 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/notifMode"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="顺序：列表循环"
+            android:textColor="#FF1F6FE0"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/notifSleep"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="定时：关"
+            android:textColor="#FF1F6FE0"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>

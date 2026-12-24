@@ -82,8 +82,15 @@ class AudioPlayerService : MediaSessionService() {
             // 排期必须在本轮成败判定之外。v1.6.4 把 postDelayed 写在 try 分支里，
             // onUpdateNotification 一抛异常就再也不排期 —— 用户两张相隔 7 分钟的截图里
             // 刷新序号都停在 #5，就是这个原因。
+            // 定时到点：暂停而不是停止释放，醒来还能接着听
+            if (SleepTimer.expired()) {
+                runCatching { sess?.player?.pause() }
+                SleepTimer.cancel()
+            }
             val playing = runCatching { sess?.player?.isPlaying == true }.getOrDefault(true)
-            handler.postDelayed(this, if (playing) 1000L else 3000L)
+            // 定时生效期间固定一秒一轮，否则通知上的倒计时秒数会显示不准
+            handler.postDelayed(this,
+                if (playing || SleepTimer.active()) 1000L else 3000L)
         }
     }
 
@@ -101,6 +108,21 @@ class AudioPlayerService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            // 「播完当前就停」只在这里生效：能换曲说明上一条已经播完
+            if (SleepTimer.afterTrack) {
+                runCatching { session?.player?.pause() }
+                SleepTimer.cancel()
+            }
+            session?.let { onUpdateNotification(it) }
+            if (::notifier.isInitialized) notifier.push()
+        }
+
+        /**
+         * 顺序的单一写入点：播放器是真相来源，界面和通知都从它读。
+         * 不管改动来自 app 按钮、通知按钮还是系统卡片，落盘与刷新都走这里。
+         */
+        override fun onRepeatModeChanged(mode: Int) {
+            Prefs.repeatMode = mode
             session?.let { onUpdateNotification(it) }
             if (::notifier.isInitialized) notifier.push()
         }
@@ -117,6 +139,15 @@ class AudioPlayerService : MediaSessionService() {
                 ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
                 ACTION_REWIND -> seekBy(p, -15_000L)
                 ACTION_FASTFORWARD -> seekBy(p, 15_000L)
+                ACTION_MODE -> runCatching { p.repeatMode = PlayMode.next(p.repeatMode) }
+                ACTION_SLEEP -> {
+                    SleepTimer.cycle()
+                    if (::notifier.isInitialized) notifier.push()
+                }
+                ACTION_SLEEP_SET -> {
+                    SleepTimer.start(intent?.getIntExtra(EXTRA_SLEEP, 0) ?: 0)
+                    if (::notifier.isInitialized) notifier.push()
+                }
             }
         }
     }
@@ -197,6 +228,9 @@ class AudioPlayerService : MediaSessionService() {
                 ACTION_REWIND -> seekBy(pl, -15_000L)
                 ACTION_FASTFORWARD -> seekBy(pl, 15_000L)
                 ACTION_PREV -> prevTrack(pl)
+                ACTION_MODE -> runCatching { pl.repeatMode = PlayMode.next(pl.repeatMode) }
+                ACTION_SLEEP -> SleepTimer.cycle()
+                ACTION_SLEEP_SET -> SleepTimer.start(args.getInt(EXTRA_SLEEP, 0))
                 else -> return Futures.immediateFuture(
                     SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
                 )
@@ -235,6 +269,10 @@ class AudioPlayerService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        // 播放顺序与定时是持久偏好，服务重建后要接回来，
+        // 否则「杀掉重进就变回默认」会被当成设置没保存
+        runCatching { player.repeatMode = Prefs.repeatMode }
+        SleepTimer.restore()
         exo = player
         session = MediaSession.Builder(this, player)
             .setBitmapLoader(CoverBitmapLoader(applicationContext))
@@ -259,6 +297,9 @@ class AudioPlayerService : MediaSessionService() {
             addAction(ACTION_REWIND)
             addAction(ACTION_FASTFORWARD)
             addAction(ACTION_SEEK)
+            addAction(ACTION_MODE)
+            addAction(ACTION_SLEEP)
+            addAction(ACTION_SLEEP_SET)
         }
         ContextCompat.registerReceiver(this, commands, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         // 循环不依赖播放事件启动，避免"通知停在首次快照"
@@ -294,6 +335,10 @@ class AudioPlayerService : MediaSessionService() {
         const val ACTION_REWIND = "com.audiofang.app.action.REWIND15"
         const val ACTION_FASTFORWARD = "com.audiofang.app.action.FFWD15"
         const val ACTION_SEEK = "com.audiofang.app.action.SEEK_PERCENT"
+        const val ACTION_MODE = "com.audiofang.app.action.MODE"
+        const val ACTION_SLEEP = "com.audiofang.app.action.SLEEP"
+        const val ACTION_SLEEP_SET = "com.audiofang.app.action.SLEEP_SET"
+        const val EXTRA_SLEEP = "sleepMinutes"
     }
 }
 

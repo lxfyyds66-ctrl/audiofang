@@ -155,6 +155,10 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             setOnClickPendingIntent(R.id.notifPlay, pi(AudioPlayerService.ACTION_TOGGLE, 33))
             setOnClickPendingIntent(R.id.notifNext, pi(AudioPlayerService.ACTION_NEXT, 34))
             setOnClickPendingIntent(R.id.notifForward, pi(AudioPlayerService.ACTION_FASTFORWARD, 35))
+            setTextViewText(R.id.notifMode, "顺序：" + PlayMode.label(p.repeatMode))
+            setTextViewText(R.id.notifSleep, SleepTimer.label())
+            setOnClickPendingIntent(R.id.notifMode, pi(AudioPlayerService.ACTION_MODE, 36))
+            setOnClickPendingIntent(R.id.notifSleep, pi(AudioPlayerService.ACTION_SLEEP, 37))
             for (z in 0 until ZONES) {
                 setOnClickPendingIntent(zoneId(z), zonePi(z))
             }

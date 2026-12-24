@@ -125,4 +125,43 @@
             android:contentDescription="下一曲"
             android:src="@drawable/ic_skip_next" />
     </LinearLayout>
+
+    <!-- 播放顺序 / 定时关闭：与通知卡片第二排同一组状态，点击都发广播给服务处理 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnMode"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="顺序：列表循环"
+            android:textColor="@color/af_brand"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/btnSleep"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="定时：关"
+            android:textColor="@color/af_brand"
+            android:textSize="13sp" />
+    </LinearLayout>
 </LinearLayout>

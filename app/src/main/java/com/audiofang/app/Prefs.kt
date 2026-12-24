@@ -46,6 +46,20 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getString("soundStyle", "关闭") ?: "关闭" else "关闭"
         set(v) { sp.edit().putString("soundStyle", v).apply() }
 
+    /**
+     * 播放顺序，直接存 media3 的 Player.REPEAT_MODE_* 原值
+     * （实测 0=OFF、1=ONE、2=ALL，别自己编号）。
+     * 存盘、界面、播放器共用同一套值，不做映射，少一层转换就少一处写错的机会。
+     */
+    var repeatMode: Int
+        get() = if (::sp.isInitialized) sp.getInt("repeatMode", PlayMode.default()) else PlayMode.default()
+        set(v) { sp.edit().putInt("repeatMode", v).apply() }
+
+    /** 定时关闭的设定：0=关，-1=播完当前，其余为分钟数。剩余时间靠 endAt 计算。 */
+    var sleepMinutes: Int
+        get() = if (::sp.isInitialized) sp.getInt("sleepMinutes", 0) else 0
+        set(v) { sp.edit().putInt("sleepMinutes", v).apply() }
+
     var soundCustom: String
         get() = if (::sp.isInitialized) sp.getString("soundCustom", "") ?: "" else ""
         set(v) { sp.edit().putString("soundCustom", v).apply() }

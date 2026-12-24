@@ -16,12 +16,19 @@ object Favorites {
 
     private class Col(var name: String, val ids: MutableSet<Long>)
 
-    private fun load(): MutableList<Col> {
+    /**
+     * 返回 (集合, 是否可信)。
+     * trusted=false 表示 favJson 有内容却没解析出收藏夹（格式损坏或历史 bug 写入的脏数据）。
+     * 此时只读不写——否则一次 prune 就把用户所有收藏清空。
+     */
+    private fun loadTrusted(): Pair<MutableList<Col>, Boolean> {
         val out = mutableListOf<Col>()
         val raw = Prefs.favJson
+        var trusted = true
         if (raw.isNotBlank()) {
             runCatching {
-                val arr = JSONObject(raw).optJSONArray("cols") ?: return@runCatching
+                val arr = JSONObject(raw).optJSONArray("cols") ?: JSONArray()
+                if (arr.length() == 0) trusted = false
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val n = o.optString("n")
@@ -29,17 +36,23 @@ object Favorites {
                     val set = LinkedHashSet<Long>()
                     o.optJSONArray("ids")?.let { ia ->
                         for (k in 0 until ia.length()) {
-                            val v = ia.optLong(-1)
+                            // 必须是 optLong(下标, 默认值)。上一版写成 optLong(-1)，
+                            // 那个 -1 被当成数组下标：越界只会返回 0，于是 v>0 恒不成立，
+                            // 收藏写得进、永远读不出；再叠加 prune 把清空结果写回磁盘，
+                            // 表现就是「点了收藏，收藏栏一直空白」。
+                            val v = ia.optLong(k, -1L)
                             if (v > 0) set += v
                         }
                     }
                     out += Col(n, set)
                 }
-            }
+            }.onFailure { trusted = false }
         }
         if (out.none { it.name == DEFAULT }) out.add(0, Col(DEFAULT, LinkedHashSet()))
-        return out
+        return Pair(out, trusted)
     }
+
+    private fun load(): MutableList<Col> = loadTrusted().first
 
     private fun save(cols: List<Col>) {
         val arr = JSONArray()
@@ -66,9 +79,16 @@ object Favorites {
 
     fun belonging(id: Long): List<String> = load().filter { id in it.ids }.map { it.name }
 
-    /** 已收藏但在当前库里已不存在的 id，供上层清理。 */
+    /**
+     * 已收藏但在当前库里已不存在的 id，供上层清理。
+     *
+     * 两道保险：空集直接跳过（MediaStore 查询失败会给出空列表，那不是"文件都没了"）；
+     * 解析不可信时也跳过。否则清理逻辑会把"读不出来"当成"文件不存在"，静默清空收藏。
+     */
     fun prune(aliveIds: Set<Long>) {
-        val cols = load()
+        if (aliveIds.isEmpty()) return
+        val (cols, trusted) = loadTrusted()
+        if (!trusted) return
         var changed = false
         cols.forEach { if (it.ids.removeAll(it.ids.filterNot { x -> x in aliveIds }.toSet())) changed = true }
         if (changed) save(cols)
