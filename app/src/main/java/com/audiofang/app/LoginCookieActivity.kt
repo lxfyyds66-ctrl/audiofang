@@ -19,7 +19,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 登录 / Cookie 设置：B站登录、抖音登录、油管 Cookie 三栏，每栏尾部一个「检测」按钮。
+ * 登录 / Cookie 设置：B站登录、抖音 Cookie、油管 Cookie 三栏，每栏尾部一个「检测」按钮。
+ *
+ * v1.7.1 起两个 Cookie 各开各的弹窗（此前同窗两框，标签与输入框错位，用户分不清），
+ * 并且油管那栏「检测」会连带探测更新 yt-dlp 引擎（设置页的引擎栏已删除）。
  *
  * v1.7.0 起抖音不再走网页扫码，改为直接粘贴/导入 Cookie：官方登录二维码有效期极短，
  * 且只认抖音 App 内实时扫，扫截图或从相册识别都会被服务端拒绝——这条链路完全不受我们
@@ -51,11 +54,11 @@ class LoginCookieActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBiliLogin).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
         }
-        findViewById<Button>(R.id.btnDyLogin).setOnClickListener { showCookieDialog() }
-        findViewById<Button>(R.id.btnYtCookie).setOnClickListener { showCookieDialog() }
-        findViewById<Button>(R.id.btnBiliCheck).setOnClickListener { check(BILI) }
-        findViewById<Button>(R.id.btnDyCheck).setOnClickListener { check(DY) }
-        findViewById<Button>(R.id.btnYtCheck).setOnClickListener { check(YT) }
+        findViewById<Button>(R.id.btnDyLogin).setOnClickListener { showDouyinDialog() }
+        findViewById<Button>(R.id.btnYtCookie).setOnClickListener { showYoutubeDialog() }
+        findViewById<Button>(R.id.btnBiliCheck).setOnClickListener { check(BILI, manual = true) }
+        findViewById<Button>(R.id.btnDyCheck).setOnClickListener { check(DY, manual = true) }
+        findViewById<Button>(R.id.btnYtCheck).setOnClickListener { check(YT, manual = true) }
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
     }
 
@@ -73,17 +76,31 @@ class LoginCookieActivity : AppCompatActivity() {
         check(BILI); check(DY); check(YT)
     }
 
-    /** 同一栏重复点「检测」时忽略，避免并发请求把状态写乱。 */
-    private fun check(row: Int) {
+    /**
+     * 同一栏重复点「检测」时忽略，避免并发请求把状态写乱。
+     *
+     * manual=true 代表用户主动点了该栏的「检测」。油管那栏在手动检测时会连带探测并
+     * 更新 yt-dlp 引擎（updateEngine 内部就是「查新版→有就换」）——设置页原来的
+     * 「引擎设置」栏已按要求删掉，这个能力必须搬到油管这一栏上，否则用户没法升级引擎。
+     * 进页面时的自动刷新 manual=false：换引擎要联网下载替换，慢且费流量，不该由刷新触发。
+     */
+    private fun check(row: Int, manual: Boolean = false) {
         if (!busy.add(row)) return
-        view(row).text = "检测中……"
+        view(row).text = if (manual && row == YT) "检测中（含引擎探测与更新）……" else "检测中……"
         uiScope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
                     when (row) {
                         BILI -> StatusText.bili()
                         DY -> StatusText.douyin()
-                        else -> StatusText.youtube(this@LoginCookieActivity)
+                        else -> {
+                            val base = StatusText.youtube(this@LoginCookieActivity)
+                            if (!manual) base
+                            else {
+                                val (ok, msg) = YoutubeClient.updateEngine(this@LoginCookieActivity)
+                                base + "\n" + (if (ok) "引擎：" + msg else "引擎检测失败：" + msg)
+                            }
+                        }
                     }
                 }.getOrElse { "检测失败：" + (it.message ?: "未知错误") }
             }
@@ -99,127 +116,139 @@ class LoginCookieActivity : AppCompatActivity() {
     }
 
     /**
-     * 抖音 + 油管两个 Cookie 输入框。
+     * 抖音 Cookie 弹窗：只管抖音。
      *
-     * 抖音在 v1.7.0 起只走这条路：网页登录二维码有效期极短，且只认抖音 App 内实时扫，
-     * 扫截图或从相册识别都会被服务端拒绝，链路不受我们控制。
-     * 改为让用户在浏览器里登录抖音后用 Cookie-Editor 导出 JSON 或 cookies.txt，
-     * 在此粘贴或「从文件导入」。解析与存储复用既有链路
-     * （DouyinApi.cookieHeader 规范化 → Prefs.dyCookie），不新增字段，
-     * 判重、节流、冷却逻辑零改动。
+     * v1.7.0 把两个输入框塞进同一个弹窗，而且我把两段标题连续 addView 在输入框之前，
+     * 结果界面上先并排出现「YouTube Cookie」和「抖音 Cookie」两个标签、下面才是编辑区，
+     * 标签和输入框对不上号——用户完全分不清哪格贴哪个站点。那是排版 bug，
+     * 不只是设计偏好问题。v1.7.1 拆成一窗一站点，标题即站点。
      */
-    private fun showCookieDialog() {
-        val dyCount = if (Prefs.dyCookie.isBlank()) 0 else Prefs.dyCookie.split(";").size
-        val boxDy = EditText(this).apply {
+    private fun showDouyinDialog() {
+        val n0 = if (Prefs.dyCookie.isBlank()) 0 else Prefs.dyCookie.split(";").size
+        val box = EditText(this).apply {
             hint = "粘贴抖音 Cookie（Cookie-Editor 导出的 JSON，或 cookies.txt 全文）"
-            minLines = 4
-            maxLines = 10
+            minLines = 8
+            maxLines = 14
             gravity = Gravity.TOP
             setText(Prefs.dyCookie)
             UiTheme.input(this)
         }
-        val ytCount = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
-        val boxYt = EditText(this).apply {
-            hint = "粘贴 YouTube Cookie（火狐 Cookie-Editor 导出的 JSON，或 cookies.txt 全文）"
-            minLines = 6
-            maxLines = 12
-            gravity = Gravity.TOP
-            setText(Prefs.ytCookie)
-            UiTheme.input(this)
-        }
-        val inner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 12, 48, 12)
-            addView(TextView(this@LoginCookieActivity).apply {
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                text = "YouTube Cookie（当前 " + ytCount + " 条）"
-                UiTheme.title(this)
-            })
-            addView(TextView(this@LoginCookieActivity).apply {
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                text = "抖音 Cookie（当前 " + dyCount + " 条）"
-                UiTheme.title(this)
-            })
-            addView(boxDy)
-            addView(TextView(this@LoginCookieActivity).apply {
-                setPadding(0, 14, 0, 0)
-                textSize = 12f
-                text = "先在浏览器或抖音 App 里登录抖音，再用 Cookie-Editor 导出 JSON 粘到上面；" +
-                        "也可以「从文件导入」导出的 Cookie 文件。留空则保持原值不变。"
-                UiTheme.caption(this)
-            })
-            addView(boxYt)
-            addView(TextView(this@LoginCookieActivity).apply {
-                setPadding(0, 16, 0, 0)
-                textSize = 12f
-                text = "留空保存不会清空已有 Cookie；「从文件导入」会按内容自动判断该写入哪一栏。"
-                UiTheme.caption(this)
-            })
-        }
-        val wrap = android.widget.ScrollView(this).apply { addView(inner) }
-
         AlertDialog.Builder(this)
-            .setTitle("Cookie 设置（抖音 / 油管）")
-            .setView(wrap)
-            .setNeutralButton("从文件导入") { _, _ -> pickCookieFile() }
+            .setTitle("抖音 Cookie（当前 " + n0 + " 条）")
+            .setView(wrapDialog(box, "在浏览器或抖音 App 里登录抖音，用 Cookie-Editor 导出后粘贴到这里。" +
+                    "留空保存不会清空已有 Cookie。"))
+            .setNeutralButton("从文件导入") { _, _ -> pickDyLauncher.launch("*/*") }
             .setPositiveButton("保存") { _, _ ->
-                var msg = ""
-                val dTxt = boxDy.text.toString().trim()
-                if (dTxt.isNotEmpty()) {
-                    val h = DouyinApi.cookieHeader(dTxt, "douyin.com")
+                val txt = box.text.toString().trim()
+                if (txt.isEmpty()) {
+                    Toast.makeText(this, "未填写，保持原值不变", Toast.LENGTH_SHORT).show()
+                } else {
+                    val h = DouyinApi.cookieHeader(txt, "douyin.com")
                     if (h.isBlank()) {
                         Toast.makeText(this, "抖音 Cookie 解析为空，请检查格式", Toast.LENGTH_LONG).show()
                     } else {
                         Prefs.dyCookie = h
-                        msg += "抖音 " + h.split(";").size + " 条 "
-                        check(DY)
+                        Toast.makeText(this, "已保存：抖音 " + h.split(";").size + " 条",
+                            Toast.LENGTH_LONG).show()
                     }
                 }
-                val txt = boxYt.text.toString().trim()
-                if (txt.isNotEmpty()) Prefs.ytCookie = YoutubeClient.sanitizeCookie(txt)
-                val n = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
-                Toast.makeText(this, "已保存：" + msg + "YouTube " + n + " 条", Toast.LENGTH_SHORT).show()
+                check(DY)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 油管 Cookie 弹窗：只管油管。 */
+    private fun showYoutubeDialog() {
+        val n0 = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
+        val box = EditText(this).apply {
+            hint = "粘贴 YouTube Cookie（火狐 Cookie-Editor 导出的 JSON，或 cookies.txt 全文）"
+            minLines = 8
+            maxLines = 14
+            gravity = Gravity.TOP
+            setText(Prefs.ytCookie)
+            UiTheme.input(this)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("油管 Cookie（当前 " + n0 + " 条）")
+            .setView(wrapDialog(box, "保存后可点本栏「检测」，会顺带探测并更新 yt-dlp 引擎。" +
+                    "留空保存不会清空已有 Cookie。"))
+            .setNeutralButton("从文件导入") { _, _ -> pickYtLauncher.launch("*/*") }
+            .setPositiveButton("保存") { _, _ ->
+                val txt = box.text.toString().trim()
+                if (txt.isEmpty()) {
+                    Toast.makeText(this, "未填写，保持原值不变", Toast.LENGTH_SHORT).show()
+                } else {
+                    Prefs.ytCookie = YoutubeClient.sanitizeCookie(txt)
+                    val n = if (Prefs.ytCookie.isBlank()) 0 else Prefs.ytCookie.split(";").size
+                    Toast.makeText(this, "已保存：油管 " + n + " 条", Toast.LENGTH_LONG).show()
+                }
                 check(YT)
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private val pickCookieLauncher = registerForActivityResult(
+    /** 两个弹窗共用同一套排布：一个输入框加一段说明，保证观感一致。 */
+    private fun wrapDialog(box: EditText, hint: String): android.widget.ScrollView {
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 12, 48, 12)
+            addView(box)
+            addView(TextView(this@LoginCookieActivity).apply {
+                setPadding(0, 14, 0, 0)
+                textSize = 12f
+                text = hint
+                UiTheme.caption(this)
+            })
+        }
+        return android.widget.ScrollView(this).apply { addView(inner) }
+    }
+
+    /** 导入入口一栏一个，各写各的字段，不再靠猜文件内容决定写到哪。 */
+    private val pickDyLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri: android.net.Uri? ->
         uri ?: return@registerForActivityResult
-        try {
-            contentResolver.openInputStream(uri)?.use { ins ->
-                val text = ins.bufferedReader().readText()
-                // 先按抖音域名过滤试一次：能解析出 douyin 域的条目就当抖音 Cookie，
-                // 否则走油管路径。同一份导出文件通常只属于一个站点，不会误判。
-                val dyHeader = DouyinApi.cookieHeader(text, "douyin.com")
-                val looksDouyin = text.contains("douyin.com", true) && dyHeader.isNotBlank()
-                if (looksDouyin) {
-                    Prefs.dyCookie = dyHeader
-                    val n = dyHeader.split(";").size
-                    Toast.makeText(this, "已导入：抖音 " + n + " 条", Toast.LENGTH_LONG).show()
-                    check(DY)
-                } else {
-                    val sanitized = YoutubeClient.sanitizeCookie(text)
-                    if (sanitized.isNotBlank()) {
-                        Prefs.ytCookie = sanitized
-                        val n = sanitized.split(";").size
-                        Toast.makeText(this, "已导入：YouTube " + n + " 条", Toast.LENGTH_LONG).show()
-                        check(YT)
-                    } else {
-                        Toast.makeText(this, "文件内容为空或格式无法识别", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "读取文件失败：" + (e.message ?: "未知错误"), Toast.LENGTH_SHORT).show()
-        }
+        readFileCookie(uri, DY)
     }
 
-    private fun pickCookieFile() {
-        pickCookieLauncher.launch("*/*")
+    private val pickYtLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: android.net.Uri? ->
+        uri ?: return@registerForActivityResult
+        readFileCookie(uri, YT)
+    }
+
+    private fun readFileCookie(uri: android.net.Uri, row: Int) {
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+        }.getOrElse {
+            Toast.makeText(this, "读取文件失败：" + (it.message ?: "未知错误"),
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        if (row == DY) {
+            val h = DouyinApi.cookieHeader(text, "douyin.com")
+            if (h.isBlank()) {
+                Toast.makeText(this, "文件里没解析出抖音 Cookie", Toast.LENGTH_SHORT).show()
+            } else {
+                Prefs.dyCookie = h
+                Toast.makeText(this, "已导入：抖音 " + h.split(";").size + " 条",
+                    Toast.LENGTH_LONG).show()
+            }
+            check(DY)
+        } else {
+            val sanitized = YoutubeClient.sanitizeCookie(text)
+            if (sanitized.isBlank()) {
+                Toast.makeText(this, "文件内容为空或格式无法识别", Toast.LENGTH_SHORT).show()
+            } else {
+                Prefs.ytCookie = sanitized
+                Toast.makeText(this, "已导入：油管 " + sanitized.split(";").size + " 条",
+                    Toast.LENGTH_LONG).show()
+            }
+            check(YT)
+        }
     }
 
     companion object {

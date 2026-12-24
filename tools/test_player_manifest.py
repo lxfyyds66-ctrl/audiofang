@@ -543,13 +543,13 @@ def main():
     lc16 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "LoginCookieActivity.kt"),
                    encoding="utf-8").read()
     check("抖音手动 Cookie 已恢复",
-          "Prefs.dyCookie = h" in lc16 and 'cookieHeader(dTxt, "douyin.com")' in lc16,
+          "Prefs.dyCookie = h" in lc16 and 'cookieHeader(txt, "douyin.com")' in lc16,
           "扫码通道不受我们控制，必须给一条不依赖扫码的兜底路径")
     check("文件导入能识别抖音",
           'cookieHeader(text, "douyin.com")' in lc16 and "已导入：抖音" in lc16,
           "用户本来就用 Cookie-Editor 导出油管，抖音走同一入口最省事")
     check("留空不清空语义未破坏",
-          "if (dTxt.isNotEmpty())" in lc16 and "if (txt.isNotEmpty())" in lc16,
+          lc16.count("if (txt.isEmpty())") >= 2,
           "两栏都必须保持留空不覆盖已有 Cookie 的既有约定")
     check("抖音存储链路未改字段",
           "dyCookie" in io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
@@ -578,7 +578,7 @@ def main():
           and "DouyinLoginActivity" not in mf17 and "DouyinLoginActivity" not in lc17,
           "链路不受我们控制且真机走不通，留着就是一个永远失败的入口")
     check("抖音入口直接打开 Cookie 面板",
-          "R.id.btnDyLogin).setOnClickListener { showCookieDialog() }" in lc17,
+          "R.id.btnDyLogin).setOnClickListener { showDouyinDialog() }" in lc17,
           "去掉扫码后这一栏必须仍可配置，否则抖音合集彻底没法用")
     check("可见文案不再引导扫码",
           "扫码" not in visible_text(lx17) and "扫一扫" not in visible_text(lc17),
@@ -590,12 +590,45 @@ def main():
           "fun bitmap" in ap17 and "AppIcon.bitmap(ctx)" in an17,
           "删自检面板后，通知取不到封面仍要退回应用图标")
     check("抖音存储字段与解析链路未变",
-          "dyCookie" in pf17 and 'cookieHeader(dTxt, "douyin.com")' in lc17,
+          "dyCookie" in pf17 and 'cookieHeader(txt, "douyin.com")' in lc17,
           "入口换了但存储与解析口径必须不变，否则会连带影响判重与节流")
     check("B站扫码登录未被牵连",
           "LoginActivity::class.java" in lc17 and os.path.exists(os.path.join(src17, "LoginActivity.kt"))
           and "QrPoll" in bl17,
           "本轮只动抖音，B站那条扫码路径必须完好")
+    # ---- v1.7.1：Cookie 弹窗一窗一站点、设置页引擎栏删除、检测连带更新引擎 ----
+    mm17 = io.open(os.path.join(SRC, "res", "layout", "activity_main.xml"), encoding="utf-8").read()
+    st17 = io.open(os.path.join(src17, "StatusText.kt"), encoding="utf-8").read()
+    check("两个 Cookie 弹窗已各自独立",
+          "fun showDouyinDialog()" in lc17 and "fun showYoutubeDialog()" in lc17
+          and "showCookieDialog" not in lc17,
+          "上一版同窗两框，还把两段标题连续加在输入框之前，标签与输入框对不上，"
+          "用户分不清哪格贴哪个站点——这是排版 bug，不只是设计偏好")
+    check("弹窗标题即站点名并带条数",
+          '"抖音 Cookie（当前 "' in lc17 and '"油管 Cookie（当前 "' in lc17,
+          "标题自带站点与现有条数，不必再靠说明文字推断")
+    check("文件导入按栏定向",
+          "pickDyLauncher" in lc17 and "pickYtLauncher" in lc17 and "looksDouyin" not in lc17,
+          "从哪个栏点导入就写哪个字段，不再靠猜文件内容判断站点，猜错会静默覆盖另一栏")
+    check("设置页引擎栏已整块移除",
+          "btnEngineCheck" not in mm17 and "engineStatus" not in mm17
+          and "引擎设置" not in mm17 and "checkEngine" not in ma17 and "engineBusy" not in ma17,
+          "栏位、控件 id、状态字段、点击绑定和函数都要一起清掉，留一半就是死引用")
+    check("油管检测连带更新引擎",
+          "updateEngine(this@LoginCookieActivity)" in lc17 and "manual: Boolean = false" in lc17,
+          "引擎栏删了，升级能力必须搬到油管那栏的「检测」上，否则用户再没法更新 yt-dlp")
+    check("进页面自动刷新不触发引擎更新",
+          "check(BILI); check(DY); check(YT)" in lc17,
+          "refreshAll 不带 manual：换引擎要联网下载替换，慢且费流量，不该由进页面触发")
+    check("三栏命名保持一致",
+          'android:text="B站登录"' in lx17 and 'android:text="抖音 Cookie"' in lx17
+          and 'android:text="油管 Cookie"' in lx17
+          and lx17.count('android:text="Cookie"') == 2,
+          "标题一律站点+对象、按钮一律动作，不再出现上面「抖音 Cookie」下面只剩「Cookie」")
+    check("引擎提示不再指向设置页",
+          "到设置页点" not in st17,
+          "那一栏已删，提示继续指向它就是死链")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

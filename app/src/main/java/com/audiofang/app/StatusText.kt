@@ -34,7 +34,7 @@ object StatusText {
         YoutubeClient.CookieState.MISSING -> "YouTube：未配置 Cookie（不配也能用，但易被验证拦截）"
         YoutubeClient.CookieState.VALID ->
             "YouTube：Cookie 有效｜引擎 " + YoutubeClient.engineVersion(ctx) +
-                    if (YoutubeClient.isEngineStale(ctx)) "（偏旧，到设置页点「检测」）" else ""
+                    if (YoutubeClient.isEngineStale(ctx)) "（偏旧，点本栏「检测」会自动更新引擎）" else ""
         YoutubeClient.CookieState.INVALID -> "YouTube：Cookie 已失效，请点「Cookie」重新粘贴"
         YoutubeClient.CookieState.UNKNOWN -> "YouTube：Cookie 已配置（网络原因无法确认，按现状继续）"
     }

@@ -97,7 +97,7 @@
                 style="@style/Text.AudioFang.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="抖音登录"
+                android:text="抖音 Cookie"
                 android:textSize="15sp" />
 
             <TextView
@@ -117,7 +117,7 @@
             android:minWidth="0dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
-            android:text="抖音Cookie"
+            android:text="Cookie"
             android:textSize="12sp" />
 
         <Button

@@ -174,51 +174,6 @@
                             style="@style/Text.AudioFang.Title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="引擎设置"
-                            android:textSize="15sp" />
-
-                        <TextView
-                            android:id="@+id/engineStatus"
-                            style="@style/Text.AudioFang.Caption"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="yt-dlp 引擎"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <Button
-                        android:id="@+id/btnEngineCheck"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:minWidth="0dp"
-                        android:text="检测"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginTop="12dp"
-                    android:background="@color/af_divider" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/Text.AudioFang.Title"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:text="主题设置"
                             android:textSize="15sp" />
 

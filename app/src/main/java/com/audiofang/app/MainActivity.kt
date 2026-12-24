@@ -39,10 +39,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTabPlayer: ImageButton
     private lateinit var btnTabSettings: ImageButton
     private var playerPage: PlayerPage? = null
-    private lateinit var engineStatus: TextView
     private lateinit var versionStatus: TextView
     private var currentPage = 0
-    private var engineBusy = false
     private var checking = false
     private var downloading = false
     @Volatile private var downloadPct = 0
@@ -74,7 +72,6 @@ class MainActivity : AppCompatActivity() {
         btnTabHome = findViewById(R.id.btnTabHome)
         btnTabPlayer = findViewById(R.id.btnTabPlayer)
         btnTabSettings = findViewById(R.id.btnTabSettings)
-        engineStatus = findViewById(R.id.engineStatus)
         versionStatus = findViewById(R.id.versionStatus)
 
         // 底部三个按钮切页。主题切档会重建 Activity，所以把当前页存进实例状态，
@@ -97,7 +94,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnOpenLoginCookie).setOnClickListener {
             startActivity(Intent(this, LoginCookieActivity::class.java))
         }
-        findViewById<Button>(R.id.btnEngineCheck).setOnClickListener { checkEngine() }
         findViewById<Button>(R.id.btnTheme).apply {
             text = UiTheme.label()
             setOnClickListener {
@@ -203,28 +199,13 @@ class MainActivity : AppCompatActivity() {
         UiTheme.tintIcon(btnTabSettings, page == 2)
     }
 
-    /** 设置页两行状态：引擎版本与当前版本号，都是本地读取，不联网。 */
+    /** 设置页状态行：当前版本号，本地读取不联网；引擎版本改由油管那栏检测时给出。 */
     private fun refreshSettings() {
         findViewById<Button>(R.id.btnTheme).text = UiTheme.label()
-        engineStatus.text = runCatching { "yt-dlp 引擎 " + YoutubeClient.engineVersion(this) }
-            .getOrDefault("yt-dlp 引擎未就绪，点「检测」重试")
         soundStatusText()
         if (!checking && !downloading) {
             versionStatus.text = UpdateManager.buildLabel(this) +
                     if (readyApk?.exists() == true) "（安装包已就绪）" else "（未检查）"
-        }
-    }
-
-    /** 检测引擎：updateEngine 内部就是「查新版→有就换」，所以检测即更新。 */
-    private fun checkEngine() {
-        if (engineBusy) return
-        engineBusy = true
-        engineStatus.text = "正在检测 yt-dlp 引擎版本……"
-        uiScope.launch {
-            val (ok, msg) = withContext(Dispatchers.IO) { YoutubeClient.updateEngine(this@MainActivity) }
-            engineStatus.text = if (ok) msg else "检测失败：" + msg
-            Toast.makeText(this@MainActivity, if (ok) msg else "更新失败: $msg", Toast.LENGTH_LONG).show()
-            engineBusy = false
         }
     }
 
