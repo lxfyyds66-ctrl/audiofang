@@ -418,26 +418,6 @@ def main():
           "分队列后 cancel 必须清空所有平台队列")
 
     # ---- v1.6.9：通知首行画的是 app 图标，自适应图层必须给位图 ----
-    ad9 = io.open(os.path.join(SRC, "res", "mipmap-anydpi-v26", "ic_launcher.xml"),
-                  encoding="utf-8").read()
-    ad9r = io.open(os.path.join(SRC, "res", "mipmap-anydpi-v26", "ic_launcher_round.xml"),
-                   encoding="utf-8").read()
-    check("自适应图层用位图",
-          "@mipmap/ic_launcher_bg" in ad9 and "@mipmap/ic_launcher_fg" in ad9,
-          "system_server 解析本应用矢量图层会失败并回落占位图")
-    check("不再引用矢量图层",
-          "@drawable/ic_launcher_" not in ad9 and "@drawable/ic_launcher_" not in ad9r,
-          "两个装配文件都不能留矢量引用")
-    # 只看 XML 标签：装配文件的注释里合法提到 monochrome，按字样判会误报
-    ad9_code = re.sub(r"<!--.*?-->", "", ad9, flags=re.S)
-    ad9r_code = re.sub(r"<!--.*?-->", "", ad9r, flags=re.S)
-    check("主题图标层已去掉", "<monochrome" not in ad9_code and "<monochrome" not in ad9r_code,
-          "monochrome 也是矢量，且本应用不需要主题图标")
-    check("位图图层五档齐备",
-          all(os.path.exists(os.path.join(SRC, "res", "mipmap-" + d, n))
-              for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
-              for n in ("ic_launcher_bg.png", "ic_launcher_fg.png")),
-          "缺密度会让某些设备取不到位图")
     dr9 = os.path.join(SRC, "res", "drawable")
     check("矢量图层文件已删",
           os.path.isdir(dr9)   # 目录不存在时判"已删"是假绿，先把前提钉住
@@ -484,10 +464,35 @@ def main():
           "四轮写法各留一份实现是冗余，统一走 AppIcon")
     check("自检面板可定位到层",
           "buildIconSelfCheck()" in ma10 and "AppIcon.kind(this)" in ma10
-          and "R.mipmap.ic_launcher_bg" in ma10,
+          and 'addCell("mipmap 直取"' in ma10,
           "把系统取到的图标画在屏幕上，不再靠通知截图猜")
     check("自检显示版本号", "longVersionCode" in ma10 and "versionCode" in ma10,
           "上一轮差点把 1.6.8 的结果当成 1.6.9，版本必须可见")
+
+    # ---- v1.6.11：首行失败的真正位置是跨进程 inflate，必须去掉 XML 装配 ----
+    res11 = os.path.join(SRC, "res")
+    check("不再有跨进程 XML 图标装配",
+          os.path.isdir(os.path.join(res11, "mipmap-anydpi-v26")) is False
+          and not any(f.startswith("mipmap-anydpi") for f in os.listdir(res11)),
+          "通知首行由 SystemUI 进程 inflate 我们的 XML，失败即回落框架内置蓝底机器人；"
+          "真机自检已证明本进程画得出、对方画不出")
+    check("图标只剩位图一种形态",
+          all(os.path.exists(os.path.join(res11, "mipmap-" + d, n))
+              for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+              for n in ("ic_launcher.png", "ic_launcher_round.png")),
+          "PNG 不经 inflate，跨进程必然可用")
+    check("已删图层不留死引用",
+          not any(os.path.exists(os.path.join(res11, "mipmap-" + d, n))
+                  for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+                  for n in ("ic_launcher_bg.png", "ic_launcher_fg.png"))
+          and "ic_launcher_bg" not in io.open(os.path.join(SRC, "java", "com", "audiofang", "app",
+                                                           "MainActivity.kt"), encoding="utf-8").read(),
+          "装配删掉后这两层就是无引用资源，文件与引用必须一起清")
+    check("自检第三格验证跨进程同一路径",
+          'addCell("mipmap 直取"' in
+          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
+                  encoding="utf-8").read(),
+          "面板要取的是 SystemUI 会取的那个资源，而不是我们自己拼的图层")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

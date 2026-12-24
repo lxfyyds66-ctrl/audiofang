@@ -172,15 +172,8 @@ class MainActivity : AppCompatActivity() {
         addCell("ic_stat_audio", runCatching {
             ContextCompat.getDrawable(this, R.drawable.ic_stat_audio)?.let { toBmp(it, cell) }
         }.getOrNull())
-        addCell("bg+fg 叠加", runCatching {
-            val bg = ContextCompat.getDrawable(this, R.mipmap.ic_launcher_bg)
-            val fg = ContextCompat.getDrawable(this, R.mipmap.ic_launcher_fg)
-            if (bg == null || fg == null) null
-            else Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888).also { b ->
-                val c = Canvas(b)
-                bg.setBounds(0, 0, cell, cell); bg.draw(c)
-                fg.setBounds(0, 0, cell, cell); fg.draw(c)
-            }
+        addCell("mipmap 直取", runCatching {
+            ContextCompat.getDrawable(this, R.mipmap.ic_launcher)?.let { toBmp(it, cell) }
         }.getOrNull())
         col.addView(row)
         host.addView(col)
