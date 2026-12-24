@@ -21,12 +21,13 @@ import kotlinx.coroutines.withContext
 /**
  * 登录 / Cookie 设置：B站登录、抖音登录、油管 Cookie 三栏，每栏尾部一个「检测」按钮。
  *
- * v1.6.16 起抖音也支持手动粘贴/导入 Cookie（作为扫码失败的兜底通道），
- * 解析与存储仍走 DouyinApi.cookieHeader + Prefs.dyCookie，判重与节流逻辑零改动。
+ * v1.7.0 起抖音不再走网页扫码，改为直接粘贴/导入 Cookie：官方登录二维码有效期极短，
+ * 且只认抖音 App 内实时扫，扫截图或从相册识别都会被服务端拒绝——这条链路完全不受我们
+ * 控制，真机实测走不通。解析与存储仍走 DouyinApi.cookieHeader + Prefs.dyCookie。
  *
  * 与 1.5.1 的差别只有两处：
- * 1) 抖音不再提供手动粘贴 Cookie 的入口（只留扫码登录），但扫码存凭证的路径、
- *    DouyinApi.cookieHeader 规范化、Prefs.dyCookie 存储全部原样复用；
+ * 1) 抖音入口从网页扫码改为「保存 Cookie」（v1.7.0），底层存储字段与
+ *    DouyinApi.cookieHeader 规范化全部原样复用；
  * 2) 状态从首页那一整块文本拆成三栏，判定逻辑搬进 StatusText，没有改判据。
  *
  * Cookie 文本仍然只进 Prefs（SharedPreferences），落盘给 yt-dlp 用的 cookies.txt 由
@@ -50,9 +51,7 @@ class LoginCookieActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBiliLogin).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
         }
-        findViewById<Button>(R.id.btnDyLogin).setOnClickListener {
-            startActivity(Intent(this, DouyinLoginActivity::class.java))
-        }
+        findViewById<Button>(R.id.btnDyLogin).setOnClickListener { showCookieDialog() }
         findViewById<Button>(R.id.btnYtCookie).setOnClickListener { showCookieDialog() }
         findViewById<Button>(R.id.btnBiliCheck).setOnClickListener { check(BILI) }
         findViewById<Button>(R.id.btnDyCheck).setOnClickListener { check(DY) }
@@ -102,13 +101,12 @@ class LoginCookieActivity : AppCompatActivity() {
     /**
      * 抖音 + 油管两个 Cookie 输入框。
      *
-     * 抖音这一栏是 v1.6.16 加回来的：抖音网页登录二维码有效期极短，且只认 App 内
-     * 「扫一扫」实时扫——用相册识别/扫截图会被抖音拒绝（用户真机提示
-     * 「该抖音二维码用于登录，为保障安全，请使用抖音扫一扫进行扫码」）。
-     * 扫码通道不是我们能控制的，所以必须给一条不依赖扫码的备选路径：
-     * 用户在 Firefox + Cookie-Editor 里导出抖音 Cookie，直接粘贴或从文件导入。
-     * 存储与解析完全复用既有链路：DouyinApi.cookieHeader 规范化 → Prefs.dyCookie，
-     * 不新增字段、不改动判重与节流逻辑。
+     * 抖音在 v1.7.0 起只走这条路：网页登录二维码有效期极短，且只认抖音 App 内实时扫，
+     * 扫截图或从相册识别都会被服务端拒绝，链路不受我们控制。
+     * 改为让用户在浏览器里登录抖音后用 Cookie-Editor 导出 JSON 或 cookies.txt，
+     * 在此粘贴或「从文件导入」。解析与存储复用既有链路
+     * （DouyinApi.cookieHeader 规范化 → Prefs.dyCookie），不新增字段，
+     * 判重、节流、冷却逻辑零改动。
      */
     private fun showCookieDialog() {
         val dyCount = if (Prefs.dyCookie.isBlank()) 0 else Prefs.dyCookie.split(";").size
@@ -146,8 +144,8 @@ class LoginCookieActivity : AppCompatActivity() {
             addView(TextView(this@LoginCookieActivity).apply {
                 setPadding(0, 14, 0, 0)
                 textSize = 12f
-                text = "抖音优先用扫码登录；若总提示「请使用抖音扫一扫进行扫码」，" +
-                        "改用浏览器登录抖音后在这里粘贴 Cookie 即可，无需扫码。"
+                text = "先在浏览器或抖音 App 里登录抖音，再用 Cookie-Editor 导出 JSON 粘到上面；" +
+                        "也可以「从文件导入」导出的 Cookie 文件。留空则保持原值不变。"
                 UiTheme.caption(this)
             })
             addView(boxYt)

@@ -117,7 +117,7 @@
             android:minWidth="0dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
-            android:text="登录"
+            android:text="抖音Cookie"
             android:textSize="12sp" />
 
         <Button
@@ -190,14 +190,6 @@
             android:text="检测"
             android:textSize="12sp" />
     </LinearLayout>
-
-    <TextView
-        style="@style/Text.AudioFang.Caption"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:text="抖音只走扫码登录，不再提供手动粘贴 Cookie 的入口；扫码拿到的凭证仍然存进同一份配置。"
-        android:textSize="12sp" />
 
     <Button
         android:id="@+id/btnBack"

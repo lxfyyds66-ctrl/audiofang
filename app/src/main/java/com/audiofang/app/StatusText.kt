@@ -40,8 +40,8 @@ object StatusText {
     }
 
     /**
-     * 抖音状态。v1.5.2 移除了手动粘贴 Cookie 的入口（只保留扫码登录），
-     * 但扫码拿到的仍然存进 Prefs.dyCookie，所以判定口径不变。
+     * 抖音状态。v1.7.0 起抖音只通过粘贴/导入 Cookie 配置（不再有网页扫码入口），
+     * 凭证仍然存进 Prefs.dyCookie，所以判定口径不变。
      */
     fun douyin(): String {
         val dy = Prefs.dyCookie

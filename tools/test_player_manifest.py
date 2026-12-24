@@ -440,13 +440,7 @@ def main():
 
 
     # ---- v1.6.10：官方头部图标通道 + 应用内图标自检 ----
-    ai10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AppIcon.kt"),
-                   encoding="utf-8").read()
     an10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
-                   encoding="utf-8").read()
-    ds10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DownloadService.kt"),
-                   encoding="utf-8").read()
-    ma10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
                    encoding="utf-8").read()
     # 必须先剥注释：文件里合法记着"v1.6.7 用过 IconCompat"这类历史说明，
     # 按字样判会把注释当代码——这正是本轮要消灭的那类误报
@@ -456,12 +450,6 @@ def main():
           "appIconBitmap" not in an10_code and "silhouetteCache" not in an10_code
           and "IconCompat" not in an10_code and "AppIcon.bitmap(ctx)" in an10_code,
           "四轮写法各留一份实现是冗余，统一走 AppIcon")
-    check("自检面板可定位到层",
-          "buildIconSelfCheck()" in ma10 and "AppIcon.kind(this)" in ma10
-          and 'addCell("mipmap 直取"' in ma10,
-          "把系统取到的图标画在屏幕上，不再靠通知截图猜")
-    check("自检显示版本号", "longVersionCode" in ma10 and "versionCode" in ma10,
-          "上一轮差点把 1.6.8 的结果当成 1.6.9，版本必须可见")
 
     # ---- v1.6.11：首行失败的真正位置是跨进程 inflate，必须去掉 XML 装配 ----
     res11 = os.path.join(SRC, "res")
@@ -482,11 +470,6 @@ def main():
           and "ic_launcher_bg" not in io.open(os.path.join(SRC, "java", "com", "audiofang", "app",
                                                            "MainActivity.kt"), encoding="utf-8").read(),
           "装配删掉后这两层就是无引用资源，文件与引用必须一起清")
-    check("自检第三格验证跨进程同一路径",
-          'addCell("mipmap 直取"' in
-          io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
-                  encoding="utf-8").read(),
-          "面板要取的是 SystemUI 会取的那个资源，而不是我们自己拼的图层")
 
     # ---- v1.6.12：mipmap 目录 + 四路对照实验 ----
     ma12 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
@@ -549,15 +532,6 @@ def main():
     check("内容区封面已放大到 56dp",
           "android:id=\"@+id/notifArt\"" in nx15 and '"56dp"' in nx15,
           "首行那一格是系统的应用图标槽位，塞不进封面，只能把内容区封面做大")
-    check("反射探针已删除",
-          "withHeadIcon" not in ap15 and "withHeadIcon" not in an15 and "withHeadIcon" not in ds15,
-          "写入 API 属 @hide（javap 实测），已确认走不通，留着就是死代码")
-    check("对照实验已清理",
-          "sendIconProbe" not in ma15 and "PROBE_CHANNEL" not in ma15,
-          "四路对照已给出结论，排查代码不该留在发布包里")
-    check("自检面板保留",
-          "buildIconSelfCheck()" in ma15 and "AppIcon.kind(this)" in ma15,
-          "面板显示版本与图标类型，换 ROM 或系统升级后仍可复验，成本极低")
     check("anydpi 修复未被牵连",
           os.path.isdir(os.path.join(SRC, "res", "mipmap-anydpi"))
           and os.path.isdir(os.path.join(SRC, "res", "mipmap-anydpi-v26")),
@@ -566,20 +540,8 @@ def main():
           "b.setSmallIcon(R.drawable.ic_stat_audio)" in an15,
           "状态栏那一格仍需要它，清理探针不应连带删掉")
     # ---- v1.6.16：抖音登录两条修复 ----
-    dl16 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinLoginActivity.kt"),
-                   encoding="utf-8").read()
     lc16 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "LoginCookieActivity.kt"),
                    encoding="utf-8").read()
-    nx16 = io.open(os.path.join(SRC, "res", "layout", "activity_dy_login.xml"), encoding="utf-8").read()
-    check("二维码失效会自动重出码",
-          "checkExpired()" in dl16 and "expiredMarks" in dl16
-          and "evaluateJavascript" in dl16,
-          "抖音网页二维码过期只在页面上写字样、不写 Cookie，光轮询 Cookie 永远等不到")
-    check("重载有防抖", "reloadGuard" in dl16 and "8000" in dl16,
-          "一次失效反复触发重载会把页面刷成死循环")
-    check("提示必须走扫一扫实时扫",
-          "扫一扫" in dl16 and "相册" in dl16 and "实时" in nx16,
-          "扫截图或从相册识别会被抖音拒绝，提示里必须写清")
     check("抖音手动 Cookie 已恢复",
           "Prefs.dyCookie = h" in lc16 and 'cookieHeader(dTxt, "douyin.com")' in lc16,
           "扫码通道不受我们控制，必须给一条不依赖扫码的兜底路径")
@@ -594,6 +556,46 @@ def main():
                                 encoding="utf-8").read(),
           "复用既有 Prefs.dyCookie，不新增存储字段")
 
+    # ---- v1.7.0：抖音去掉网页扫码只留 Cookie，通知图标自检栏撤掉 ----
+    src17 = os.path.join(SRC, "java", "com", "audiofang", "app")
+    res17 = os.path.join(SRC, "res")
+    lc17 = io.open(os.path.join(src17, "LoginCookieActivity.kt"), encoding="utf-8").read()
+    ma17 = io.open(os.path.join(src17, "MainActivity.kt"), encoding="utf-8").read()
+    ap17 = io.open(os.path.join(src17, "AppIcon.kt"), encoding="utf-8").read()
+    lx17 = io.open(os.path.join(res17, "layout", "activity_login_cookie.xml"), encoding="utf-8").read()
+    mf17 = io.open(os.path.join(SRC, "AndroidManifest.xml"), encoding="utf-8").read()
+    an17 = io.open(os.path.join(src17, "AudioNotifier.kt"), encoding="utf-8").read()
+    pf17 = io.open(os.path.join(src17, "Prefs.kt"), encoding="utf-8").read()
+    bl17 = io.open(os.path.join(src17, "BiliApi.kt"), encoding="utf-8").read()
+
+    def visible_text(src):
+        # 只取字符串字面量；注释里保留的"为何移除"历史说明不参与判定
+        return " ".join(re.findall(r'"([^"\\n]*)"', src))
+
+    check("抖音扫码页已整条移除",
+          not os.path.exists(os.path.join(src17, "DouyinLoginActivity.kt"))
+          and not os.path.exists(os.path.join(res17, "layout", "activity_dy_login.xml"))
+          and "DouyinLoginActivity" not in mf17 and "DouyinLoginActivity" not in lc17,
+          "链路不受我们控制且真机走不通，留着就是一个永远失败的入口")
+    check("抖音入口直接打开 Cookie 面板",
+          "R.id.btnDyLogin).setOnClickListener { showCookieDialog() }" in lc17,
+          "去掉扫码后这一栏必须仍可配置，否则抖音合集彻底没法用")
+    check("可见文案不再引导扫码",
+          "扫码" not in visible_text(lx17) and "扫一扫" not in visible_text(lc17),
+          "界面上不能把用户往走不通的路上引；注释保留历史原因不算违规")
+    check("通知图标自检栏已移除",
+          "buildIconSelfCheck" not in ma17 and "toBmp" not in ma17 and "fun kind" not in ap17,
+          "图标问题已结案，排查用的界面该跟着退场，不该留在发布版里")
+    check("通知封面兜底未被牵连",
+          "fun bitmap" in ap17 and "AppIcon.bitmap(ctx)" in an17,
+          "删自检面板后，通知取不到封面仍要退回应用图标")
+    check("抖音存储字段与解析链路未变",
+          "dyCookie" in pf17 and 'cookieHeader(dTxt, "douyin.com")' in lc17,
+          "入口换了但存储与解析口径必须不变，否则会连带影响判重与节流")
+    check("B站扫码登录未被牵连",
+          "LoginActivity::class.java" in lc17 and os.path.exists(os.path.join(src17, "LoginActivity.kt"))
+          and "QrPoll" in bl17,
+          "本轮只动抖音，B站那条扫码路径必须完好")
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

@@ -5,8 +5,6 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -112,80 +110,9 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SoundActivity::class.java))
         }
 
-        buildIconSelfCheck()
 
         TaskStore.onUpdate(listener)
         intent?.getStringExtra(Intent.EXTRA_TEXT)?.let { input.setText(it) }
-    }
-
-    /**
-     * 通知图标自检面板（设置页最底部）。
-     *
-     * 四轮都在改图标，每轮都只能靠通知截图猜"系统那边到底画了什么"，效率太低。
-     * 这个面板把三条来源直接画在屏幕上，并标出系统返回的 drawable 类型：
-     * 哪一格是蓝紫网格机器人，问题就在那一层；三格都正常而通知首行仍是机器人，
-     * 就是该 ROM 的图标缓存或按包名映射，应用侧到边界。
-     * 顶部同时显示版本号，杜绝"改的是新版、测的是旧版"这种误判。
-     */
-    private fun buildIconSelfCheck() {
-        val host = (pageSettings as? android.widget.ScrollView)?.getChildAt(0) as? ViewGroup ?: return
-        val d = resources.displayMetrics.density
-        val cell = (56 * d).toInt()
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun head(t: String) = TextView(this).apply {
-            text = t
-            textSize = 16f
-            setPadding(0, (18 * d).toInt(), 0, (2 * d).toInt())
-            UiTheme.title(this)
-        }
-        fun cap(t: String) = TextView(this).apply {
-            text = t
-            textSize = 12f
-            setPadding(0, (2 * d).toInt(), 0, 0)
-            UiTheme.caption(this)
-        }
-        col.addView(head("通知图标自检"))
-        val pi = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
-        val code = if (Build.VERSION.SDK_INT >= 28) pi?.longVersionCode?.toString()
-                   else pi?.versionCode?.toString()
-        col.addView(cap("当前版本 " + (pi?.versionName ?: "?") + "（versionCode " + (code ?: "?") +
-                        "）· 系统返回的图标类型 " + AppIcon.kind(this)))
-        col.addView(cap("下面三格依次是：系统给的 app 图标、通知小图标资源、bg+fg 手工叠加。" +
-                        "哪一格画成蓝紫网格机器人，问题就在那一层。三格正常而首行仍是机器人，" +
-                        "并不等于系统不可控——同屏第三方应用能正常显示，继续用下面的对照实验缩小范围。"))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-
-        fun addCell(label: String, bmp: Bitmap?) {
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, (8 * d).toInt(), (12 * d).toInt(), 0)
-            }
-            box.addView(android.widget.ImageView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(cell, cell)
-                if (bmp != null) setImageBitmap(bmp) else setImageResource(R.drawable.ic_stat_audio)
-                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.af_btn_bg))
-            })
-            box.addView(cap(label))
-            row.addView(box)
-        }
-
-        addCell("系统 app 图标", AppIcon.bitmap(this))
-        addCell("ic_stat_audio", runCatching {
-            ContextCompat.getDrawable(this, R.drawable.ic_stat_audio)?.let { toBmp(it, cell) }
-        }.getOrNull())
-        addCell("mipmap 直取", runCatching {
-            ContextCompat.getDrawable(this, R.mipmap.ic_launcher)?.let { toBmp(it, cell) }
-        }.getOrNull())
-        col.addView(row)
-        host.addView(col)
-    }
-
-    private fun toBmp(dr: android.graphics.drawable.Drawable, sz: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        dr.setBounds(0, 0, sz, sz)
-        dr.draw(c)
-        return bmp
     }
 
     override fun onNewIntent(intent: Intent) {

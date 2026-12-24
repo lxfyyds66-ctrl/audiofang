@@ -38,9 +38,4 @@ object AppIcon {
             bmp
         }.getOrNull()?.also { cache = it }
     }
-
-    /** 系统返回的 drawable 实际类型，自检面板要把它显示出来 */
-    fun kind(ctx: Context): String = runCatching {
-        ctx.packageManager.getApplicationIcon(ctx.packageName).javaClass.simpleName
-    }.getOrDefault("取不到")
 }
