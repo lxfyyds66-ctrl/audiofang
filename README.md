@@ -3,7 +3,7 @@
 面向中文日常使用场景的 Android 音频提取与下载工具。支持 B站、抖音、YouTube 三大平台的
 链接解析与音频下载，外加本地视频音轨提取。全 Kotlin 原生实现，无广告、无联网上报、可离线自构建。
 
-当前版本：**v1.6.7**（versionCode 50）
+当前版本：**v1.6.8**（versionCode 51）
 
 ---
 
@@ -12,6 +12,7 @@
 预编译安装包发布在 GitHub Releases：
 
 - **发布页**：<https://github.com/lxfyyds66-ctrl/audiofang/releases>
+- **v1.6.7 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.7/audiofang-v1.6.7-arm64.apk>
 - **v1.6.6 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.6/audiofang-v1.6.6-arm64.apk>
 - **v1.6.5 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.5/audiofang-v1.6.5-arm64.apk>
 - **v1.6.4 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.6.4/audiofang-v1.6.4-arm64.apk>
@@ -30,34 +31,38 @@
 - **v1.5.1 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.1/audiofang-v1.5.1-arm64.apk>
 - **v1.5.0 直链**：<https://github.com/lxfyyds66-ctrl/audiofang/releases/download/v1.5.0/audiofang-v1.5.0-arm64.apk>
 
-### v1.6.7（当前版本，待 CI 发布）
+### v1.6.8（当前版本，待 CI 发布）
 
 | 项目 | 值 |
 |---|---|
-| 文件名 | `audiofang-v1.6.7-arm64.apk` |
-| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,739,467 字节，比 v1.6.6 少 6,260 字节） |
+| 文件名 | `audiofang-v1.6.8-arm64.apk` |
+| 大小 | ⚠️ 暂未获取（需 CI 发布后回填；本地构建实测 89,757,870 字节，比 v1.6.7 多 18,403 字节） |
 | SHA-256 | ⚠️ 暂未获取（同上） |
 | 支持架构 | **仅 arm64-v8a**（32 位机型无法安装） |
 | 系统要求 | **Android 10 及以上**（minSdk 29） |
 | 签名证书 SHA-256 | `27398b806a18265081563199851a5e794bad21bb57568df1213af94ababfd78c` |
 
-> v1.6.7 修 B站封面，并按要求做了一次精简：
-> ① **B站链接读不到封面**，真因经实测定位：`targetSdk 34` 且清单未开
-> `usesCleartextTraffic`，Android 9 起系统默认禁止明文流量，而 B站 `pic` 是
-> `http://i0.hdslb.com/...` —— 抖音、油管的图链本身就是 https，所以只有 B站必失败。
-> 旧 `normalize()` 第 131 行对 `http` 开头原样返回，且 `save()` 算完 `real` 仍拿原始
-> `url` 发请求，等于升级 https 的机会白白丢掉。现在 normalize 会把 hdslb/bilibili
-> 的 http 升成 https，并且**只用 normalize 后的地址发请求**。
-> （我最初写的"图床跨协议跳转不跟随"是错的：实测 http 直连 200、无 Location，
-> 沙箱里能取到而真机取不到，恰好证明挡路的是系统明文策略而不是跳转。）
-> **注意：老条目的封面此前就没存下来，升级后需重新提取一次才会出图。**
-> ② **卡片首行仍是默认小机器人**——上一版传的是我自绘的剪影，现在渲染桌面同一个应用图标成位图传入。
-> ③ **精简**：删掉强度恒为 0 的 `BinauralAudioProcessor` 空跑链与为它存在的自定义
-> `RenderersFactory`（回到 Media3 默认渲染器，顺带恢复 offload 省电路径），
-> 并清掉 `coverMap`、`kind()`、`status()`、`label()`、`localUri()`、`fetchNow()`
-> 这些只写不读、从未接到界面的死代码。
+> v1.6.8 两件事：
+> ① **通知栏卡片首行终于换成音频坊自己的图标**（播放与下载两条通知都是）。
+> 这是第三轮：v1.6.5 用带 `android:tint` 的 vector 失败，v1.6.7 改用
+> `IconCompat.createWithBitmap()` 的跨进程位图，真机截图显示仍然是安卓机器人 ——
+> OriginOS 会忽略位图形式的小图标。现在按密度提供 `ic_stat_audio.png`
+> （mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi 五档，5 档已确认入包），只走资源 id 一条路径，
+> 并删掉同名 vector 避免低密度设备取到解析不了的矢量。下载通知原先用的是
+> `android.R.drawable.stat_sys_download`（系统资源），一并改掉。
+> ② **不同平台的链接可以同时解析下载**：粘贴油管后立刻粘贴抖音，两边并行推进，
+> 不必等前一个下完。**同一平台内部仍然排队串行**——抖音的随机间隔与 25 秒冷却
+> 依赖这个节奏，并行会把它打散、抬高风控概率，所以刻意不并行（详见第五节第 31 条）。
+> 代价是多平台并行时带宽被分摊，单条速度会下降。
 > EQ、预设、通知按钮与进度点按定位均保持不变。
 
+### v1.6.7
+
+| 项目 | 值 |
+|---|---|
+| 文件名 | `audiofang-v1.6.7-arm64.apk` |
+| 大小 | 89,739,467 字节（约 85.6 MiB） |
+| SHA-256 | `90a75402505e830d5215e77e6d5e229fc03a9cd6872872d55d95b3d49a7f8cb4` |
 ### v1.6.6
 
 | 项目 | 值 |
@@ -453,11 +458,11 @@ debug 签名**。因此协作方缺少密钥也能正常构建调试，不影响
 
 ```
 app/src/main/java/com/audiofang/app/
-├── Engine.kt              JobSpec 密封类（Bili/Douyin/Youtube/Extract）+ 任务队列与取消位
+├── Engine.kt              JobSpec 密封类 + 按平台拆分的任务队列与取消位（同平台串行、跨平台并行）
 ├── Tasks.kt               Task 数据模型 + TaskStore（按 id upsert，UI 监听刷新）
 ├── AudioFangApp.kt        Application：冷启动先定夜间档位，避免深色下白闪一帧
 ├── Prefs.kt               SharedPreferences 封装：各平台 Cookie + 持久化「已下载」记录 + 主题档位
-├── DownloadService.kt     前台服务（dataSync），逐条消费队列，外层 runCatching 崩溃护栏
+├── DownloadService.kt     前台服务（dataSync），每平台一条 worker 并行消费，外层 runCatching 崩溃护栏
 ├── Downloader.kt          通用下载层：Range 分片并行 / 单流回退 / 无损 remux / MediaStore 入库
 ├── BiliApi.kt             B站 API：扫码登录、二维码轮询、播放信息、音轨优选
 ├── DouyinApi.kt           抖音解析：单视频与合集，Cookie 头规范化，CDN 优先级排序
@@ -1049,6 +1054,70 @@ v1.6.6 改为显式 `seekTo(index - 1, 0)`，并统一三处入口：
 删完还收回了一个此前被牺牲的能力：自定义渲染器工厂会关掉 offload，回到默认渲染器后
 省电路径恢复。所以"精简"的收益不只是少几百行，也少一层每帧运行时开销。
 
+**真机确认（v1.6.7 已发布）**：用户升级后反馈 B站链接的封面已能正常显示，
+上述归因由此闭环。但同一条反馈也指出**卡片首行仍是安卓机器人**，
+即小图标那一轮的修法（跨进程位图）没有生效——该问题在第五节第 31 条继续处理。
+
+### 31. 通知首行图标换了三种写法，以及跨平台并行为什么必须留一条串行边界
+
+**一、小图标：三轮才落地，前两轮的修法都被真机否掉**
+
+| 版本 | 我给 smallIcon 传的东西 | 真机结果 |
+|---|---|---|
+| v1.6.5 | `setSmallIcon(R.drawable.ic_stat_audio)`，vector 且带 `android:tint` | 安卓机器人 |
+| v1.6.6 | 同一资源，去掉 tint | 安卓机器人 |
+| v1.6.7 | `IconCompat.createWithBitmap(应用图标位图)` | 安卓机器人 |
+| v1.6.8 | `setSmallIcon(R.drawable.ic_stat_audio)`，**按密度提供的 PNG** | 待真机确认 |
+
+判据来自用户截图里的对照组：同一屏上另一个 app 的通知首行显示的是它自己的彩色图标，
+说明 OriginOS 并不拒绝彩色小图标，是我给的形式它不认。vector 由 system_server 解析、
+跨进程位图被直接忽略，两条都是"API 调用成功但渲染层不采纳"——这类失败不抛异常，
+所以只有真机截图能证伪，代码里看永远是"正常"。
+
+v1.6.8 的做法是把桌面同一个图标按五个密度导出 PNG 放进 `drawable-*`，只保留资源 id
+这一条路径，并 `git rm` 掉原来的 vector：同名资源若 vector 与 PNG 并存，低密度配置会取到
+那个解析不了的矢量，等于把老 bug 留在兜底路径上。顺带把下载通知的
+`android.R.drawable.stat_sys_download`（系统下载箭头）也换成应用图标，两条通知首行一致。
+
+需要说清的边界：状态栏那一格 Android 会把小图标当 alpha 蒙版重绘，**那里仍是单色剪影**，
+这是平台规则、任何应用都改不掉；本轮改的是通知卡片首行那一格。
+
+**二、跨平台并行：按平台拆队列，而不是放开全局并发**
+
+旧调度是单队列单循环：`Engine.poll()` 无差别取任务，`runQueue()` 一条跑完才取下一条。
+所以"粘贴油管后立刻粘贴抖音"时，抖音必须等油管整个下完——解析其实早就并发（各自在
+`Dispatchers.IO` 上跑），真正排队的是执行。
+
+改成 `ConcurrentHashMap<String, ConcurrentLinkedQueue<JobSpec>>`，每个平台一条队列，
+每个平台一条 worker（`busy.putIfAbsent` 保证不重复起）。这样跨平台天然并行，
+**同平台天然串行**，不需要额外加锁。
+
+同平台必须串行不是偷懒，是有明确依赖的：抖音侧的随机间隔（1–3 秒）与 25 秒冷却
+是按"逐条顺序请求"设计的风控节奏，并发会让同一时刻出现多条抖音请求，
+正好是风控最典型的特征。油管与 B站内部本就各有自己的并发度，再叠一层跨任务并发只会
+加剧带宽与进程争用。所以边界定在"平台之间并行、平台之内串行"。
+
+worker 退出时要处理一个竞态：它刚把 `busy` 清掉，用户恰好又粘了同平台链接，
+此时 `onStartCommand` 看不到待办就会收尾停服。因此退出后先复查该平台队列，
+有待办就重新拉起，确实全空才 `stopForeground + stopSelf`。
+
+通知也跟着改：并行时多个任务写同一条通知会互相盖掉进度，所以每个平台一条独立通知
+（分组在同一个汇总条下），前台服务那条只报"几个平台在跑 + 平均进度"。
+
+**三、发包前的调度验证**
+
+调度是纯逻辑，可以在没有设备的情况下验。按 Kotlin 里实际写的规则复刻了一份仿真
+（FIFO 队列、`putIfAbsent` 单 worker、退出后补拉起），六任务三平台交错入队：
+
+- 同平台任意两个任务的时间区间零重叠 → 串行成立
+- 三对平台都出现重叠 → 并行成立
+- 每平台 worker 峰值恒为 1 → 不会重复消费
+- 串行需 1.80 单位时间，实际 0.80，**省 56%**
+- 置取消位并清空队列后，所有 worker 退出且正常收尾 → 停止按钮对全平台有效
+
+静态断言同时锁住这几条契约（分平台队列、单 worker、补拉起、取消清全队列、
+抖音节流未被并行破坏），以及小图标的资源 id 写法与五档 PNG 实际存在。
+
 ## 六、已知限制
 
 1. **需要代理**：YouTube 在中国大陆网络不可直连，下载 YouTube 需设备侧具备可用代理出口。
@@ -1081,6 +1150,10 @@ v1.6.6 改为显式 `seekTo(index - 1, 0)`，并统一三处入口：
 8. **收藏以 MediaStore id 记录**：删掉文件再重新转换会得到新的 id，收藏关系不会自动跟过去。
 9. **更新检查受 GitHub 匿名接口限流**：未登录调用 `releases/latest` 是 60 次/小时/IP，
    多人共用一个出口 IP 时会撞上限，届时提示「检查过于频繁」，改用发布页下载即可。
+12. **跨平台并行会分摊带宽**：v1.6.8 起 B站/抖音/油管可同时下载，
+    单条速度会相应下降；同一平台内部仍严格排队，抖音的随机间隔与 25 秒冷却不受影响。
+13. **状态栏那一格仍是单色剪影**：Android 把通知小图标当 alpha 蒙版重绘，
+    平台规则如此，应用侧无法让状态栏显示彩色图标；通知卡片首行不受影响。
 
 > 开源许可证为 **GPL-3.0-or-later**，`LICENSE` 是 FSF 官方原文，详见第九节。
 > 自 v1.5.1 起已提供应用图标（自适应图标 + monochrome 层 + 五档密度位图兜底）。
