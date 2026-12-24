@@ -14,8 +14,8 @@ android {
         applicationId = "com.audiofang.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 54
-        versionName = "1.6.11"
+        versionCode = 55
+        versionName = "1.6.12"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

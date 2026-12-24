@@ -348,9 +348,9 @@ def main():
     check("手工跟随跨协议跳转",
           "instanceFollowRedirects = false" in cs7 and 'getHeaderField("Location")' in cs7,
           "跟随跳转只是健壮性；B站真因是明文流量被系统默认禁止，见第 30 条")
-    check("小图标用应用图标资源",
-          "b.setSmallIcon(R.drawable.ic_stat_audio)" in an7 and "setSmallIcon(IconCompat" not in an7,
-          "OriginOS 忽略跨进程位图小图标，只认按密度提供的 PNG 资源 id")
+    check("主路径不再走 drawable",
+          "b.setSmallIcon(R.mipmap.ic_launcher)" in an7 and "setSmallIcon(IconCompat" not in an7,
+          "六轮 smallIcon 全落在 drawable/ 命名空间，mipmap 这个变量从未试过")
 
     check("小图标 PNG 已按密度提供",
 
@@ -402,8 +402,8 @@ def main():
           "Engine.hasPending(p)" in ds8 and "finishIfIdle()" in ds8,
           "收尾时若该平台又有新任务必须重新拉起，否则会留下永远不消费的积压")
     check("下载通知用应用图标",
-          ds8.count("setSmallIcon(R.drawable.ic_stat_audio)") >= 2
-          and "android.R.drawable" not in ds8,
+          ds8.count("setSmallIcon(R.mipmap.ic_launcher)") >= 2
+          and "android.R.drawable" not in ds8 and "setSmallIcon(R.drawable." not in ds8,
           "系统下载箭头在 OriginOS 上同样回落成机器人")
     check("并行进度互不覆盖",
           "NOTIF_ID_PLATFORM" in ds8 and "setGroup(GROUP)" in ds8,
@@ -429,11 +429,11 @@ def main():
           all(os.path.exists(os.path.join(SRC, "res", "mipmap-" + d, "ic_launcher.png"))
               for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")),
           "低于 API 26 或装配失败时仍有完整位图可用")
-    check("通知小图标仍走资源 id",
-          "b.setSmallIcon(R.drawable.ic_stat_audio)" in
+    check("通知小图标改走 mipmap",
+          "b.setSmallIcon(R.mipmap.ic_launcher)" in
           io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
                   encoding="utf-8").read(),
-          "首行虽不取 smallIcon，状态栏那一格仍需要它")
+          "mipmap 是 Android 专为跨进程取图标设计的目录，drawable 不保证任何配置都能取到")
 
     # ---- v1.6.10：官方头部图标通道 + 应用内图标自检 ----
     ai10 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AppIcon.kt"),
@@ -493,6 +493,24 @@ def main():
           io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
                   encoding="utf-8").read(),
           "面板要取的是 SystemUI 会取的那个资源，而不是我们自己拼的图层")
+
+    # ---- v1.6.12：mipmap 目录 + 四路对照实验 ----
+    ma12 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "MainActivity.kt"),
+                   encoding="utf-8").read()
+    check("对照实验覆盖两个维度",
+          "R.mipmap.ic_launcher" in ma12 and "R.drawable.ic_stat_audio" in ma12
+          and "id == 3" in ma12 and "id == 4" in ma12,
+          "必须同时测资源目录（mipmap 对 drawable）与附加通道，否则又要多等一轮")
+    check("对照通知标题自证形式",
+          '"A 首行=mipmap"' in ma12 and '"B 首行=drawable"' in ma12
+          and '"C mipmap+反射头部"' in ma12 and '"D mipmap+largeIcon"' in ma12,
+          "用户只看截图就知道哪条对应哪种写法，无需回来追问")
+    check("对照实验用独立渠道",
+          'PROBE_CHANNEL = "icon_probe"' in ma12 and "notify(900 + id" in ma12,
+          "不与播放/下载通知抢同一条，避免互相覆盖")
+    check("不再断言系统不可控",
+          "说明该 ROM 首行不吃应用侧给的图标" not in ma12,
+          "上一轮这个结论被用户用同屏第三方应用否证，措辞必须撤回")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

@@ -47,7 +47,7 @@ class DownloadService : Service() {
             NotificationChannel(CHANNEL, "下载任务", NotificationManager.IMPORTANCE_LOW)
         )
         summary = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_audio)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("音频坊")
             .setContentText("准备中")
             .setOngoing(true)
@@ -138,7 +138,7 @@ class DownloadService : Service() {
         val nm = NotificationManagerCompat.from(this)
         runCatching {
             val b = NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_audio)
+                .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(platformName(platform))
                 .setContentText("$label  $status  $detail")
                 .setProgress(100, progress, false)
