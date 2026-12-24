@@ -565,6 +565,35 @@ def main():
     check("主通知仍指向剪影小图标",
           "b.setSmallIcon(R.drawable.ic_stat_audio)" in an15,
           "状态栏那一格仍需要它，清理探针不应连带删掉")
+    # ---- v1.6.16：抖音登录两条修复 ----
+    dl16 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "DouyinLoginActivity.kt"),
+                   encoding="utf-8").read()
+    lc16 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "LoginCookieActivity.kt"),
+                   encoding="utf-8").read()
+    nx16 = io.open(os.path.join(SRC, "res", "layout", "activity_dy_login.xml"), encoding="utf-8").read()
+    check("二维码失效会自动重出码",
+          "checkExpired()" in dl16 and "expiredMarks" in dl16
+          and "evaluateJavascript" in dl16,
+          "抖音网页二维码过期只在页面上写字样、不写 Cookie，光轮询 Cookie 永远等不到")
+    check("重载有防抖", "reloadGuard" in dl16 and "8000" in dl16,
+          "一次失效反复触发重载会把页面刷成死循环")
+    check("提示必须走扫一扫实时扫",
+          "扫一扫" in dl16 and "相册" in dl16 and "实时" in nx16,
+          "扫截图或从相册识别会被抖音拒绝，提示里必须写清")
+    check("抖音手动 Cookie 已恢复",
+          "Prefs.dyCookie = h" in lc16 and 'cookieHeader(dTxt, "douyin.com")' in lc16,
+          "扫码通道不受我们控制，必须给一条不依赖扫码的兜底路径")
+    check("文件导入能识别抖音",
+          'cookieHeader(text, "douyin.com")' in lc16 and "已导入：抖音" in lc16,
+          "用户本来就用 Cookie-Editor 导出油管，抖音走同一入口最省事")
+    check("留空不清空语义未破坏",
+          "if (dTxt.isNotEmpty())" in lc16 and "if (txt.isNotEmpty())" in lc16,
+          "两栏都必须保持留空不覆盖已有 Cookie 的既有约定")
+    check("抖音存储链路未改字段",
+          "dyCookie" in io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                                encoding="utf-8").read(),
+          "复用既有 Prefs.dyCookie，不新增存储字段")
+
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
     return 1 if FAILURES else 0

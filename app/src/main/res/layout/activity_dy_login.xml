@@ -16,7 +16,7 @@
         style="@style/Text.AudioFang.Caption"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="点网页右上角「登录」，用抖音 App 扫码；成功后自动保存"
+        android:text="点网页右上角「登录」出码，再用抖音 App 首页「扫一扫」对着屏幕实时扫；扫码失败会自动重新出码"
         android:textSize="11sp" />
 
     <WebView

@@ -25,6 +25,12 @@ class DouyinLoginActivity : AppCompatActivity() {
     private lateinit var btnExtract: Button
     private val handler = Handler(Looper.getMainLooper())
     private var saved = false
+    // 二维码有效期很短（用户切到抖音 App 的这几秒就可能过期），轮询时顺带检查页面文案，
+    // 检测到失效就自动重载出码；reloadGuard 避免一次失效触发连续重载风暴。
+    private var reloadGuard = 0L
+
+    /** 抖音网页上表示二维码已作废的字样 */
+    private val expiredMarks = listOf("已失效", "已过期", "重新扫码", "二维码已失效")
 
     /** 抖音登录态的判定字段，出现任意一个即视为已登录。 */
     private val loginMarks = listOf("sessionid=", "sessionid_ss=", "uid_tt=", "sid_tt=")
@@ -41,7 +47,11 @@ class DouyinLoginActivity : AppCompatActivity() {
         // 抖音网页自己的配色不去动（forceDark 会把登录弹窗画花）。
         webView.setBackgroundColor(UiTheme.window(this))
 
-        findViewById<Button>(R.id.btnReload).setOnClickListener { webView.reload() }
+        findViewById<Button>(R.id.btnReload).setOnClickListener {
+            reloadGuard = System.currentTimeMillis()
+            webView.loadUrl("https://www.douyin.com/")
+            status.text = "已重新载入，请点网页右上角「登录」，用抖音「扫一扫」实时扫码"
+        }
         findViewById<Button>(R.id.btnClear).setOnClickListener {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
@@ -70,7 +80,9 @@ class DouyinLoginActivity : AppCompatActivity() {
         webView.loadUrl("https://www.douyin.com/")
 
         btnExtract.isEnabled = false
-        status.text = "请在网页右上角点「登录」，用抖音 App 扫码。检测到登录态会自动开启保存按钮。"
+        status.text = "点网页右上角「登录」出码后，务必用抖音 App 首页右上角「扫一扫」" +
+                "对着屏幕实时扫码——用相册识别或扫截图会被抖音拒绝" +
+                "（提示「该抖音二维码用于登录，为保障安全…」）。检测到登录态会自动保存。"
         btnExtract.setOnClickListener { extract(save = true, manual = true) }
         pollLoop()
     }
@@ -81,9 +93,31 @@ class DouyinLoginActivity : AppCompatActivity() {
             override fun run() {
                 if (isFinishing || isDestroyed) return
                 if (!saved) checkCookie()
+                if (!saved) checkExpired()
                 if (!saved) handler.postDelayed(this, 2000)
             }
         }, 2000)
+    }
+
+    /**
+     * 二维码过期时页面只会把「已失效，请重新扫码」画在弹窗里，不会写 Cookie，
+     * 光靠 checkCookie 永远等不到。这里读一次页面文本，命中失效字样就自动重载出码。
+     */
+    private fun checkExpired() {
+        val now = System.currentTimeMillis()
+        if (now - reloadGuard < 8000) return
+        runCatching {
+            webView.evaluateJavascript(
+                "(function(){var b=document.body;return b?(b.innerText||'').slice(0,4000):''})()"
+            ) { raw ->
+                if (saved) return@evaluateJavascript
+                val txt = raw ?: return@evaluateJavascript
+                val hit = expiredMarks.firstOrNull { txt.contains(it) } ?: return@evaluateJavascript
+                reloadGuard = System.currentTimeMillis()
+                status.text = "二维码已失效（$hit），正在自动重新出码，请稍等再扫"
+                runCatching { webView.loadUrl("https://www.douyin.com/") }
+            }
+        }
     }
 
     private fun currentCookie(): String =
