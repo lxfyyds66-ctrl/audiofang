@@ -89,7 +89,17 @@ class PlayerPage(
         // 播放顺序只改 controller：会回调到服务的 onRepeatModeChanged 统一落盘并刷通知，
         // 界面自己不去写 Prefs，否则两处状态会打架
         btnMode.setOnClickListener {
-            withController { c -> runCatching { c.repeatMode = PlayMode.next(c.repeatMode) } }
+            withController { c ->
+                runCatching {
+                    // 顺序值派生出 repeat 与 shuffle 两个维度，必须一起落地；
+                    // 只改 repeatMode 的话随机播放永远开不起来。
+                    // 落盘仍由服务的 onRepeatModeChanged / onShuffleModeEnabledChanged 负责，
+                    // 界面不自己写 Prefs，避免两处状态打架。
+                    val nx = PlayMode.nextOrder(PlayMode.orderOf(c.repeatMode, c.shuffleModeEnabled))
+                    c.shuffleModeEnabled = PlayMode.shuffleOf(nx)
+                    c.repeatMode = PlayMode.repeatOf(nx)
+                }
+            }
         }
         btnSleep.setOnClickListener { askSleep() }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -172,6 +182,7 @@ class PlayerPage(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) = syncFromPlayer()
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) = syncFromPlayer()
+        override fun onShuffleModeEnabledChanged(enabled: Boolean) = syncFromPlayer()
         override fun onEvents(player: Player, events: Player.Events) = syncFromPlayer()
     }
 
@@ -184,9 +195,43 @@ class PlayerPage(
                 val i = android.content.Intent(AudioPlayerService.ACTION_SLEEP_SET)
                     .setPackage(activity.packageName)
                     .putExtra(AudioPlayerService.EXTRA_SLEEP, v)
+                if (v == -2) {
+                    askSleepCustom()
+                    return@setItems
+                }
                 activity.sendBroadcast(i)
                 SleepTimer.start(v)
                 btnSleep.text = SleepTimer.label()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 自定义分钟：本地限幅 + 交给服务同一个入口，避免两条路径口径不一致 */
+    private fun askSleepCustom() {
+        val input = android.widget.EditText(activity).apply {
+            hint = "1~" + SleepTimer.MAX_MINUTES + " 分钟"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(SleepTimer.customMinutes.takeIf { it > 0 }?.toString() ?: "20")
+            UiTheme.input(this)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("自定义定时")
+            .setMessage("到点会暂停播放（不销毁播放器），期间通知栏卡片同步显示剩余时间。")
+            .setView(android.widget.ScrollView(activity).apply { addView(input) })
+            .setPositiveButton("确定") { _, _ ->
+                val raw = input.text.toString().trim().toIntOrNull() ?: 0
+                if (raw <= 0) {
+                    Toast.makeText(activity, "请输入大于 0 的分钟数", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val eff = SleepTimer.setCustom(raw)
+                val i = android.content.Intent(AudioPlayerService.ACTION_SLEEP_SET)
+                    .setPackage(activity.packageName)
+                    .putExtra(AudioPlayerService.EXTRA_SLEEP, eff)
+                activity.sendBroadcast(i)
+                btnSleep.text = SleepTimer.label()
+                Toast.makeText(activity, "已设定 " + eff + " 分钟后暂停", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()
@@ -196,7 +241,7 @@ class PlayerPage(
         val c = controller ?: return
         btnPlayPause.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
         // 顺序标签一律从播放器读，不在界面里另存一份
-        btnMode.text = "顺序：" + PlayMode.label(c.repeatMode)
+        btnMode.text = "顺序：" + PlayMode.label(PlayMode.orderOf(c.repeatMode, c.shuffleModeEnabled))
         btnSleep.text = SleepTimer.label()
         val idx = c.currentMediaItemIndex
         val item = c.currentMediaItem
@@ -273,9 +318,42 @@ class PlayerPage(
             ).apply { marginEnd = (6 * d).toInt() }
             setOnClickListener { act() }
         }
+        /** 可长按的收藏标签：自建集合给「重命名 / 删除」，默认收藏只允许改名防误删 */
+        fun mkLong(label: String, on: Boolean, canDelete: Boolean, act: () -> Unit) =
+            Button(activity).apply {
+                text = label
+                textSize = 11f
+                isAllCaps = false
+                minWidth = 0
+                minimumWidth = 0
+                setPadding((10 * d).toInt(), 0, (10 * d).toInt(), 0)
+                UiTheme.roundButton(this)
+                setTextColor(ContextCompat.getColor(
+                    activity, if (on) R.color.af_brand else R.color.af_text_body))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * d).toInt() }
+                setOnClickListener { act() }
+                setOnLongClickListener {
+                    val opts = if (canDelete)
+                        arrayOf("重命名此收藏夹", "删除此收藏夹")
+                    else arrayOf("重命名此收藏夹")
+                    AlertDialog.Builder(activity)
+                        .setTitle(label)
+                        .setItems(opts) { _, which ->
+                            if (which == 0) renameCollection(label)
+                            else deleteCollection(label)
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                    true
+                }
+            }
         collectionRow.addView(mk("全部收藏", collection == null) { collection = null; render() })
         Favorites.allNames().forEach { name ->
-            collectionRow.addView(mk(name, name == collection) { collection = name; render() })
+            collectionRow.addView(mkLong(name, name == collection, name != Favorites.DEFAULT) {
+                collection = name; render()
+            })
         }
         collectionRow.addView(mk("＋新建", false) { createCollection() })
     }
@@ -293,6 +371,51 @@ class PlayerPage(
                 val n = box.text.toString().trim()
                 if (Favorites.create(n)) { collection = n; render() }
                 else Toast.makeText(activity, "创建失败：名字为空、过长或已存在", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 重命名收藏夹（默认收藏不可改，与 Favorites.rename 的保护一致） */
+    private fun renameCollection(old: String) {
+        val box = EditText(activity).apply {
+            setText(old)
+            hint = "新名称（不超过 24 字）"
+            maxLines = 1
+            UiTheme.input(this)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("重命名「" + old + "」")
+            .setView(box)
+            .setPositiveButton("保存") { _, _ ->
+                val n = box.text.toString().trim()
+                if (Favorites.rename(old, n)) {
+                    if (collection == old) collection = n
+                    render()
+                    Toast.makeText(activity, "已重命名为「" + n + "」", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(activity, "改名失败：默认收藏不可改名，或名字为空/过长/已存在",
+                        Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /**
+     * 删除收藏夹。只删这个分组本身，不删里面的音频文件——
+     * 用户要的是整理收藏列表，不是删掉已下载内容，误删文件是不可逆的。
+     */
+    private fun deleteCollection(name: String) {
+        AlertDialog.Builder(activity)
+            .setTitle("删除「" + name + "」")
+            .setMessage("只删除这个收藏夹本身，里面的音频文件和「默认收藏」记录都不会被删。")
+            .setPositiveButton("删除") { _, _ ->
+                Favorites.drop(name)
+                // 正在看的就是它时必须复位，否则列表会指向不存在的集合而显示空白
+                if (collection == name) collection = null
+                render()
+                Toast.makeText(activity, "已删除收藏夹「" + name + "」", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()

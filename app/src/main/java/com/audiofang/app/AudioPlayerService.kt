@@ -121,8 +121,20 @@ class AudioPlayerService : MediaSessionService() {
          * 顺序的单一写入点：播放器是真相来源，界面和通知都从它读。
          * 不管改动来自 app 按钮、通知按钮还是系统卡片，落盘与刷新都走这里。
          */
+        /**
+         * shuffle 与 repeat 是两个独立维度，任一路径改动都要落盘并刷新通知；
+         * 顺序值由当前真实状态反推，界面与通知才不会显示过期标签。
+         */
+        override fun onShuffleModeEnabledChanged(enabled: Boolean) {
+            val p = session?.player ?: return
+            Prefs.playOrder = PlayMode.orderOf(p.repeatMode, enabled)
+            if (::notifier.isInitialized) notifier.push()
+        }
+
         override fun onRepeatModeChanged(mode: Int) {
             Prefs.repeatMode = mode
+            // 同步单一真相：否则 playOrder 会停在旧值，下次进服务又把 shuffle 覆盖回去
+            Prefs.playOrder = PlayMode.orderOf(mode, session?.player?.shuffleModeEnabled == true)
             session?.let { onUpdateNotification(it) }
             if (::notifier.isInitialized) notifier.push()
         }
@@ -139,7 +151,12 @@ class AudioPlayerService : MediaSessionService() {
                 ACTION_TOGGLE -> if (p.isPlaying) p.pause() else p.play()
                 ACTION_REWIND -> seekBy(p, -15_000L)
                 ACTION_FASTFORWARD -> seekBy(p, 15_000L)
-                ACTION_MODE -> runCatching { p.repeatMode = PlayMode.next(p.repeatMode) }
+                ACTION_MODE -> {
+                    val nx = PlayMode.nextOrder(
+                        PlayMode.orderOf(p.repeatMode, p.shuffleModeEnabled)
+                    )
+                    applyOrder(p, nx)
+                }
                 ACTION_SLEEP -> {
                     SleepTimer.cycle()
                     if (::notifier.isInitialized) notifier.push()
@@ -159,6 +176,21 @@ class AudioPlayerService : MediaSessionService() {
      * 先回到本条开头"，所以用户听到的是重播当前音频而不是切上一首。
      * 这里按索引显式跳转；已在第一首时才回到本条开头。
      */
+    /**
+     * 把顺序值展开成播放器的两个维度。
+     * 必须同时设 repeat 和 shuffle：只设 repeatMode 的话随机播放永远不会开。
+     */
+    private fun applyOrder(p: androidx.media3.common.Player, order: Int, persist: Boolean = true) {
+        runCatching {
+            p.shuffleModeEnabled = PlayMode.shuffleOf(order)
+            p.repeatMode = PlayMode.repeatOf(order)
+        }
+        if (persist) {
+            Prefs.playOrder = order
+            Prefs.repeatMode = PlayMode.repeatOf(order)
+        }
+    }
+
     private fun prevTrack(p: Player) {
         val idx = p.currentMediaItemIndex
         runCatching { if (idx > 0) p.seekTo(idx - 1, 0L) else p.seekTo(0L) }
@@ -228,7 +260,12 @@ class AudioPlayerService : MediaSessionService() {
                 ACTION_REWIND -> seekBy(pl, -15_000L)
                 ACTION_FASTFORWARD -> seekBy(pl, 15_000L)
                 ACTION_PREV -> prevTrack(pl)
-                ACTION_MODE -> runCatching { pl.repeatMode = PlayMode.next(pl.repeatMode) }
+                ACTION_MODE -> {
+                    val nx = PlayMode.nextOrder(
+                        PlayMode.orderOf(pl.repeatMode, pl.shuffleModeEnabled)
+                    )
+                    applyOrder(pl, nx)
+                }
                 ACTION_SLEEP -> SleepTimer.cycle()
                 ACTION_SLEEP_SET -> SleepTimer.start(args.getInt(EXTRA_SLEEP, 0))
                 else -> return Futures.immediateFuture(
@@ -271,7 +308,11 @@ class AudioPlayerService : MediaSessionService() {
             .build()
         // 播放顺序与定时是持久偏好，服务重建后要接回来，
         // 否则「杀掉重进就变回默认」会被当成设置没保存
-        runCatching { player.repeatMode = Prefs.repeatMode }
+        // 旧版本只存了 repeatMode，这里把它迁移成 playOrder；迁移后仍以 playOrder 为单一真相
+        val stored = if (Prefs.playOrder >= 0) Prefs.playOrder
+                     else PlayMode.orderOf(Prefs.repeatMode, false)
+        Prefs.playOrder = stored
+        runCatching { applyOrder(player, stored, persist = false) }
         SleepTimer.restore()
         exo = player
         session = MediaSession.Builder(this, player)

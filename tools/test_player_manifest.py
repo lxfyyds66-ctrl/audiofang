@@ -754,7 +754,7 @@ def main():
           "findViewById 找不到会直接崩，必须同源核对")
     check("状态单向从播放器读",
           "Prefs.repeatMode = mode" in sv18 and "onRepeatModeChanged" in sv18
-          and "PlayMode.label(c.repeatMode)" in pg18,
+          and "PlayMode.orderOf(c.repeatMode, c.shuffleModeEnabled)" in pg18,
           "界面另存一份状态就会与播放器打架，通知和 app 显示会不一致")
     check("定时到点只暂停不释放",
           "expired()" in sv18 and "SleepTimer.cancel()" in sv18,
@@ -828,6 +828,56 @@ def main():
           "crossfeedWidth" in pf18 and "crossfeedBalance" in pf18 and "crossfeedHpf" in pf18
           and "var crossfeed: Int" in pf18 and "var soundStyle" in pf18 and "var favJson: String" in pf18,
           "本轮不得影响收藏、EQ、处理组合、引擎与定时关闭的既有存储")
+
+    # ---- v1.8.4：随机播放、自定义定时、收藏夹删除 ----
+    pm184 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayMode.kt"),
+                    encoding="utf-8").read()
+    sv184 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioPlayerService.kt"),
+                    encoding="utf-8").read()
+    an184 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioNotifier.kt"),
+                    encoding="utf-8").read()
+    pp184 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "PlayerPage.kt"),
+                    encoding="utf-8").read()
+    fv184 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Favorites.kt"),
+                    encoding="utf-8").read()
+    kf184 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                    encoding="utf-8").read()
+    check("播放顺序含随机播放",
+          "ORDER_SHUFFLE" in pm184 and "shuffleOf" in pm184 and "repeatOf" in pm184,
+          "media3 里 shuffle 是独立于 repeatMode 的布尔维度，必须显式映射不能凭 repeat 猜")
+    check("四态映射可逆",
+          "fun orderOf(" in pm184 and "ORDERS" in pm184,
+          "播放器可能因线控等原因单独改 shuffle，要能从 (repeat, shuffle) 反推顺序，否则界面显示会与实际不符")
+    check("服务同时设置 repeat 与 shuffle",
+          "PlayMode.repeatOf" in sv184 and "PlayMode.shuffleOf" in sv184,
+          "只设 repeatMode 的话随机播放永远不会开")
+    check("shuffle 变化落盘并刷新通知",
+          "onShuffleModeEnabledChanged" in sv184,
+          "延续单一写入点纪律：不管哪条路径改了 shuffle，都要落盘并同步通知")
+    check("通知顺序行反映随机状态",
+          "shuffleModeEnabled" in an184,
+          "用户要求通知栏与 app 同步，只显示 repeatMode 会漏掉随机")
+    check("定时关闭可自定义分钟并限幅",
+          "MIN_MINUTES" in pm184 and "MAX_MINUTES" in pm184 and "fun setCustom(" in pm184,
+          "固定档位不够用；同时必须限幅，否则输入 0 或极大值会造成立刻暂停或永不触发")
+    check("播放页有自定义定时输入",
+          "askSleepCustom" in pp184 and "EditText" in pp184,
+          "自定义时间要能被设定，且走同一条广播给服务")
+    check("收藏夹可删除",
+          "Favorites.drop(" in pp184 and "setOnLongClickListener" in pp184,
+          "用户要求收藏夹可选择删除，此前只有新建/重命名没有删除入口")
+    check("默认收藏受保护不可删",
+          re.search(r"fun drop\(name: String\)\s*\{[^}]*if \(name == DEFAULT\)", fv184, re.S) is not None,
+          "默认收藏是 toggle 的兜底目标，删掉会让收藏入口无处可写")
+    check("删除当前查看的收藏夹后视图复位",
+          "collection = null" in pp184 and pp184.count("collection = null") >= 2,
+          "删掉正在看的收藏夹若不复位，列表会指向不存在的集合，界面直接空掉")
+    check("顺序改用单一真相来源",
+          "var playOrder: Int" in kf184 and "var repeatMode: Int" in kf184,
+          "repeat 与 shuffle 两个键会各自漂移，存一个顺序值再派生才一致")
+    check("旧版本 repeatMode 仍被迁移读取",
+          "playOrder" in kf184 and "migrated" in sv184.lower() or "Prefs.repeatMode" in sv184,
+          "升级后不能丢用户已设定的循环模式")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))

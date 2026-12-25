@@ -155,7 +155,9 @@ class AudioNotifier(private val ctx: Context) : MediaNotification.Provider {
             setOnClickPendingIntent(R.id.notifPlay, pi(AudioPlayerService.ACTION_TOGGLE, 33))
             setOnClickPendingIntent(R.id.notifNext, pi(AudioPlayerService.ACTION_NEXT, 34))
             setOnClickPendingIntent(R.id.notifForward, pi(AudioPlayerService.ACTION_FASTFORWARD, 35))
-            setTextViewText(R.id.notifMode, "顺序：" + PlayMode.label(p.repeatMode))
+            // 只显示 repeatMode 会漏掉随机：从播放器两个维度反推顺序再取标签
+            val order184 = PlayMode.orderOf(p.repeatMode, p.shuffleModeEnabled)
+            setTextViewText(R.id.notifMode, "顺序：" + PlayMode.label(order184))
             setTextViewText(R.id.notifSleep, SleepTimer.label())
             setOnClickPendingIntent(R.id.notifMode, pi(AudioPlayerService.ACTION_MODE, 36))
             setOnClickPendingIntent(R.id.notifSleep, pi(AudioPlayerService.ACTION_SLEEP, 37))

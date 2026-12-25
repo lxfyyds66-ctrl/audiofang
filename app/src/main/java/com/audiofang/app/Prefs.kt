@@ -55,6 +55,15 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getInt("repeatMode", PlayMode.default()) else PlayMode.default()
         set(v) { sp.edit().putInt("repeatMode", v).apply() }
 
+    /**
+     * 播放顺序（含随机）的单一真相：0 顺序 / 1 列表循环 / 2 单曲循环 / 3 随机。
+     * 不分别存 repeatMode 与 shuffle 两个键——它们会各自漂移（比如线控只改了 shuffle），
+     * 存一个顺序值再由 PlayMode 派生两个维度才不会不一致。-1 表示尚未写入，需迁移。
+     */
+    var playOrder: Int
+        get() = if (::sp.isInitialized) sp.getInt("playOrder", -1) else -1
+        set(v) { sp.edit().putInt("playOrder", v).apply() }
+
     /** 定时关闭的设定：0=关，-1=播完当前，其余为分钟数。剩余时间靠 endAt 计算。 */
     var sleepMinutes: Int
         get() = if (::sp.isInitialized) sp.getInt("sleepMinutes", 0) else 0
