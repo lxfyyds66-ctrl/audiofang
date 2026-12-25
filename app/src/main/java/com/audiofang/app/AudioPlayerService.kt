@@ -282,7 +282,7 @@ class AudioPlayerService : MediaSessionService() {
             .build()
         // ExoPlayer 的 audioSessionId 要等 AudioTrack 建好才有效，首次可能是 0，
         // 挂错会话就是"效果器建了但完全没作用"，所以状态变化时再补挂一次（attach 幂等）
-        Crossfeed.level = Prefs.crossfeed
+        Crossfeed.applyFromPrefs()
         AudioFx.attach(player.audioSessionId)
         player.addListener(listener)
         // 自绘通知层：OriginOS 只在这层存在时才画出进度线与自定义按钮，

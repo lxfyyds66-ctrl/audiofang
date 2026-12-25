@@ -80,6 +80,21 @@ object Prefs {
         get() = if (::sp.isInitialized) sp.getInt("crossfeed", 0) else 0
         set(v) { sp.edit().putInt("crossfeed", v).apply() }
 
+    /** 立体声宽度（%）：50~140，100=原样。上限刻意不给更高，过度展宽会让人声中心发空 */
+    var crossfeedWidth: Int
+        get() = if (::sp.isInitialized) sp.getInt("crossfeedWidth", 100) else 100
+        set(v) { sp.edit().putInt("crossfeedWidth", v).apply() }
+
+    /** 左右平衡：-100~+100，0=居中；正数声像偏右（左声道衰减），负数反之 */
+    var crossfeedBalance: Int
+        get() = if (::sp.isInitialized) sp.getInt("crossfeedBalance", 0) else 0
+        set(v) { sp.edit().putInt("crossfeedBalance", v).apply() }
+
+    /** 高通截止频率 Hz，0=关闭 */
+    var crossfeedHpf: Int
+        get() = if (::sp.isInitialized) sp.getInt("crossfeedHpf", 0) else 0
+        set(v) { sp.edit().putInt("crossfeedHpf", v).apply() }
+
     private const val doneKey = "doneKeys"
 
     /** 该条目此前是否已成功下载过（按平台:ID 记录，与文件名无关）。 */

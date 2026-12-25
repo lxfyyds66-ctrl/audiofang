@@ -28,11 +28,9 @@ class SoundActivity : AppCompatActivity() {
     private lateinit var bandsBox: LinearLayout
     private lateinit var presetsBox: LinearLayout
     private lateinit var styleBox: LinearLayout
-    private lateinit var cfSeek: SeekBar
-    private lateinit var cfVal: TextView
     private lateinit var cfStatus: TextView
-    private lateinit var cfStepBox: LinearLayout
-    private var cfStep = 50
+    private val fieldSeeks = ArrayList<SeekBar>()
+    private val fieldLabels = ArrayList<TextView>()
     private lateinit var stepBox: LinearLayout
     private lateinit var customBox: LinearLayout
     // 精调步长：滑杆在手机上很难停在想要的小数上，给 ± 按钮做步进
@@ -83,26 +81,48 @@ class SoundActivity : AppCompatActivity() {
             "分频点由本机接受的范围决定，下方自检行会写明是否真的生效。",
             11f, false, bottom = 4))
 
-        col.addView(text("交叉馈送（耳机近场定位）", 14f, true, top = 12, bottom = 2))
-        cfStatus = text("生效状态：待确认", 12f, false, bottom = 2)
+        col.addView(text("声场与净化", 16f, true, top = 14, bottom = 2))
+        cfStatus = text("生效状态：待确认", 12f, false, bottom = 6)
         col.addView(cfStatus)
-        cfStepBox = rowContainer(wrap = true)
-        col.addView(cfStepBox)
-        val cfLine = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        cfLine.addView(stepButton("−", 4) { nudgeCrossfeed(-cfStep) })
-        cfSeek = makeSeek(Crossfeed.MAX) { applyCrossfeed() }
-        cfLine.addView(cfSeek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        cfLine.addView(stepButton("+", 4) { nudgeCrossfeed(cfStep) })
-        cfVal = text("0%", 12f, false, width = dp(46))
-        (cfVal.layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(4)
-        cfLine.addView(cfVal)
-        col.addView(cfLine)
+
+        soundField("高通滤波", 0, Crossfeed.HPF_MAX,
+            "切掉次声、空调嗡嗡与近讲喷麦。",
+            "冲突：与「低音强化 / 影视OST / 金属」的低频提升互相抵消（先切后抬抬不回来）；也与处理组合的低频带压缩目标重叠，二选一即可。",
+            { p ->
+                val hz = if (p < Crossfeed.HPF_MIN) 0 else p.coerceAtMost(Crossfeed.HPF_MAX)
+                Crossfeed.hpfHz = hz
+                Prefs.crossfeedHpf = hz
+                hzText(hz)
+            })
+        soundField("立体声宽度", 1, Crossfeed.WIDTH_MAX - Crossfeed.WIDTH_MIN,
+            "调左右声道的差值：>100% 更开阔，<100% 向中间聚拢（50% 接近单声道）。",
+            "冲突：与交叉馈送方向相反（一个推远一个拉近），同时拉大等于互相抵消；展宽会抬高高频差值，让组合里的齿音带更容易触发；假头部 ASMR 建议保持 100%，展宽会把录好的方位信息按比例夸大。",
+            { p ->
+                val w = (p + Crossfeed.WIDTH_MIN).coerceIn(Crossfeed.WIDTH_MIN, Crossfeed.WIDTH_MAX)
+                Crossfeed.width = w
+                Prefs.crossfeedWidth = w
+                w.toString() + "%"
+            })
+        soundField("交叉馈送", 2, Crossfeed.MAX,
+            "把对侧声道经低通+全通+约 0.55ms 延迟后小比例馈入本侧，让声像从颅内移到头外，接近音箱听感。",
+            "冲突：会收窄立体声，与上面的宽度反向；强度 0 时逐样本原样透传。代价：为挂这些处理已放弃 offload 播放，后台功耗略增。",
+            { p ->
+                Crossfeed.level = p.coerceIn(0, Crossfeed.MAX)
+                Prefs.crossfeed = Crossfeed.level
+                ((Crossfeed.mixRatio() * 100).toInt()).toString() + "%"
+            })
+        soundField("左右平衡", 3, Crossfeed.BAL_MAX * 2,
+            "把声像整体往左/右移，偏离侧最多降到 10%，中心侧保持原电平。",
+            "冲突：会破坏双耳（假头部）素材的原始定位，ASMR 建议保持居中；与交叉馈送叠加时偏移更明显。居中时严格等于不处理（没用等功率 pan，避免整体凭空掉 3dB）。",
+            { p ->
+                val b = (p - Crossfeed.BAL_MAX).coerceIn(-Crossfeed.BAL_MAX, Crossfeed.BAL_MAX)
+                Crossfeed.balance = b
+                Prefs.crossfeedBalance = b
+                balText(b)
+            })
         col.addView(text(
-            "把对侧声道经低通+全通+约 0.55ms 延迟后小比例馈入本侧，让声像从颅内移到头外；" +
-            "强度 0 时逐字节原样透传。注意：为挂这个处理器会放弃 offload 播放，功耗略增。",
+            "四者在同一个音频处理器内完成，顺序固定为高通→宽度→交叉馈送→平衡。" +
+            "数值实验确认宽度与交叉馈送可交换、平衡不可，所以平衡必须排最后。",
             11f, false, bottom = 4))
 
         col.addView(text("频段增益", 14f, true, top = 12, bottom = 4))
@@ -165,7 +185,7 @@ class SoundActivity : AppCompatActivity() {
         renderPresets()
         renderStyles()
         renderSteps()
-        renderCrossfeed()
+        renderSoundFields()
         renderCustom()
         val cur = AudioFx.current()
     }
@@ -250,30 +270,136 @@ class SoundActivity : AppCompatActivity() {
     }
 
     /** 渲染交叉馈送的滑杆、步长 chip 与生效状态 */
-    private fun renderCrossfeed() {
-        cfSeek.progress = Prefs.crossfeed
-        cfVal.text = (Prefs.crossfeed / 10).toString() + "%"
-        cfStepBox.removeAllViews()
-        listOf(10, 50, 100).forEach { st ->
-            val lab = if (st == 10) "1%" else if (st == 50) "5%" else "10%"
-            cfStepBox.addView(chip(lab, cfStep == st, true) { cfStep = st; renderCrossfeed() })
+    private fun hzText(hz: Int): String = if (hz <= 0) "关" else hz.toString() + "Hz"
+
+    private fun balText(b: Int): String =
+        if (b == 0) "居中" else if (b > 0) "右 +" + b else "左 +" + (-b)
+
+    /**
+     * 声场控件统一模板：标题行（标题 + 数值）/ 滑杆行（− 滑杆 +）/ 作用说明 / 冲突说明。
+     * 四行结构完全一致，页面才整齐；idx 与信号链顺序一致，nudge 靠它找回对应滑杆。
+     */
+    private fun soundField(
+        title: String,
+        idx: Int,
+        seekMax: Int,
+        what: String,
+        conflict: String,
+        onSet: (Int) -> String
+    ) {
+        val valTxt = text("", 12f, false, width = dp(58))
+        fieldLabels.add(valTxt)
+        val seek = SeekBar(this).apply {
+            max = seekMax
+            setPadding(0, dp(6), 0, dp(6))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    valTxt.text = onSet(p)
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    Crossfeed.resetStats()
+                    refreshFieldStatus()
+                }
+            })
         }
-        cfStatus.text = "生效状态：" + Crossfeed.status()
+        fieldSeeks.add(seek)
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        head.addView(text(title, 13f, true))
+        head.addView(valTxt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = dp(8) })
+        col.addView(head)
+
+        val line = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        line.addView(stepButton("−", 4) { nudgeField(idx, -1) })
+        line.addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(stepButton("+", 4) { nudgeField(idx, 1) })
+        col.addView(line)
+
+        col.addView(text(what, 11f, false))
+        col.addView(text(conflict, 11f, false, bottom = 4))
     }
 
-    private fun applyCrossfeed() {
-        val v = cfSeek.progress.coerceIn(0, Crossfeed.MAX)
-        Prefs.crossfeed = v
-        Crossfeed.level = v
+    /**
+     * 加减按钮精调：各自步长按物理意义定——高通 10Hz（再细耳朵分不出）、
+     * 宽度 5%、交叉馈送 5%、平衡 5。
+     */
+    private fun nudgeField(idx: Int, dir: Int) {
+        val seek = fieldSeeks.getOrNull(idx) ?: return
+        val label = fieldLabels.getOrNull(idx) ?: return
+        val step = when (idx) {
+            0 -> 10
+            1 -> 5
+            2 -> 50
+            else -> 5
+        }
+        val p = (seek.progress + dir * step).coerceIn(0, seek.max)
+        seek.progress = p
+        label.text = when (idx) {
+            0 -> {
+                val hz = if (p < Crossfeed.HPF_MIN) 0 else p
+                Crossfeed.hpfHz = hz
+                Prefs.crossfeedHpf = hz
+                hzText(hz)
+            }
+            1 -> {
+                val w = (p + Crossfeed.WIDTH_MIN).coerceIn(Crossfeed.WIDTH_MIN, Crossfeed.WIDTH_MAX)
+                Crossfeed.width = w
+                Prefs.crossfeedWidth = w
+                w.toString() + "%"
+            }
+            2 -> {
+                Crossfeed.level = p.coerceIn(0, Crossfeed.MAX)
+                Prefs.crossfeed = Crossfeed.level
+                ((Crossfeed.mixRatio() * 100).toInt()).toString() + "%"
+            }
+            else -> {
+                val b = (p - Crossfeed.BAL_MAX).coerceIn(-Crossfeed.BAL_MAX, Crossfeed.BAL_MAX)
+                Crossfeed.balance = b
+                Prefs.crossfeedBalance = b
+                balText(b)
+            }
+        }
         Crossfeed.resetStats()
-        renderCrossfeed()
+        refreshFieldStatus()
     }
 
-    private fun nudgeCrossfeed(delta: Int) {
-        val v = (Prefs.crossfeed + delta).coerceIn(0, Crossfeed.MAX)
-        Prefs.crossfeed = v
-        Crossfeed.level = v
-        renderCrossfeed()
+    /** 回填四个滑杆与数值，顺序与信号链一致；滑杆范围决定偏移量 */
+    private fun renderSoundFields() {
+        Crossfeed.applyFromPrefs()
+        if (fieldSeeks.size < 4) return
+        val vals = intArrayOf(
+            Crossfeed.hpfHz.coerceIn(0, Crossfeed.HPF_MAX),
+            (Crossfeed.width - Crossfeed.WIDTH_MIN)
+                .coerceIn(0, Crossfeed.WIDTH_MAX - Crossfeed.WIDTH_MIN),
+            Crossfeed.level.coerceIn(0, Crossfeed.MAX),
+            (Crossfeed.balance + Crossfeed.BAL_MAX).coerceIn(0, Crossfeed.BAL_MAX * 2)
+        )
+        val texts = arrayOf(
+            hzText(Crossfeed.hpfHz),
+            Crossfeed.width.toString() + "%",
+            ((Crossfeed.mixRatio() * 100).toInt()).toString() + "%",
+            balText(Crossfeed.balance)
+        )
+        for (i in 0 until 4) {
+            fieldSeeks[i].progress = vals[i]
+            fieldLabels[i].text = texts[i]
+        }
+        refreshFieldStatus()
+    }
+
+    private fun refreshFieldStatus() {
+        cfStatus.text = "生效状态：" + Crossfeed.status()
     }
 
     private fun renderCustom() {

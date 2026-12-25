@@ -692,25 +692,24 @@ def main():
           and "Crossfeed.processor" in sv18 and "MediaCodecAudioRenderer" in sv18,
           "1.4.1 的 Builder 没有 setAudioProcessors，只能重写 buildAudioRenderers 注入")
     check("非 16bit 立体声一律透传",
-          "ENCODING_PCM_16BIT" in cfx and "channelCount != 2" in cfx and "working = false" in cfx,
+          "ENCODING_PCM_16BIT" in cfx and "需要立体声" in cfx and "working = false" in cfx,
           "格式不合就原样搬字节，音效绝不能把播放弄坏")
-    check("强度 0 逐样本旁路",
-          "if (mix <= 0f)" in cfx,
-          "为 0 时不改变样本，调滑杆不需要重建音频链")
+    check("全部中性时逐样本旁路",
+          "if (Crossfeed.neutral())" in cfx and "feed > 0f" in cfx,
+          "默认值必须等于不处理；交叉馈送单独为 0 时也跳过该级")
     check("生效状态用帧数自证",
           "framesProcessed" in cfx and "Crossfeed.status()" in sa18b and "noteFrames" in cfx,
           "延续回读纪律：不拿「没抛异常」当生效证据，要能看到真处理过多少帧")
-    check("交叉馈送有滑杆与加减按钮",
-          "cfSeek = makeSeek(Crossfeed.MAX)" in sa18b
-          and 'stepButton("−", 4) { nudgeCrossfeed(-cfStep) }' in sa18b
-          and 'stepButton("+", 4) { nudgeCrossfeed(cfStep) }' in sa18b,
-          "用户要求与 EQ 同样的滑杆 + 加减号调节")
+    check("四个声场控件都是滑杆加加减按钮",
+          "private fun soundField(" in sa18b and "nudgeField(idx, -1)" in sa18b
+          and "nudgeField(idx, 1)" in sa18b and sa18b.count("soundField(") >= 5,
+          "统一模板保证四行结构一致，也保证页面整齐")
     check("状态显示在滑杆上方",
-          sa18b.find("cfStatus = text(") < sa18b.find("cfSeek = makeSeek("),
+          0 < sa18b.find("cfStatus = text(") < sa18b.find("soundField(\"\u9ad8\u901a\u6ee4\u6ce2\""),
           "用户明确要求在上面显示是否生效")
     check("独立存储不影响 EQ",
-          "var crossfeed: Int" in pf18 and "Crossfeed.level = Prefs.crossfeed" in sv18,
-          "交叉馈送单独存一项，改它不该动频段增益或处理组合")
+          "Crossfeed.applyFromPrefs()" in sv18 and "crossfeedHpf" in pf18,
+          "服务重建时一次性回读四个参数，界面不再各自赋值")
     check("功耗代价如实写在界面",
           "offload" in sa18b,
           "挂自定义处理器会放弃 offload，必须让用户知道代价，不能只报收益")
@@ -770,6 +769,65 @@ def main():
           "var repeatMode: Int" in pf18 and "var sleepMinutes: Int" in pf18
           and "var favJson: String" in pf18 and "var soundStyle: String" in pf18,
           "收藏与音效的既有存储不能被本轮改动牵连")
+
+    # ---- v1.8.3：声场与净化 + 5 个新预设 ----
+    sa183 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "SoundActivity.kt"),
+                    encoding="utf-8").read()
+    pf18 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Prefs.kt"),
+                   encoding="utf-8").read()
+    cf183 = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "Crossfeed.kt"),
+                    encoding="utf-8").read()
+    check("链顺序固定为高通到宽度到交叉馈送到平衡",
+          all(x in cf183 for x in ("STAGE 1", "STAGE 2", "STAGE 3", "STAGE 4"))
+          and cf183.find("STAGE 1") < cf183.find("STAGE 2") < cf183.find("STAGE 3") < cf183.find("STAGE 4"),
+          "顺序里有真实约束（平衡必须最后），不能随意排列")
+    check("三个范围常量与设计一致",
+          "WIDTH_MIN = 50" in cf183 and "WIDTH_MAX = 140" in cf183 and "BAL_MAX = 100" in cf183
+          and "HPF_MIN = 20" in cf183 and "HPF_MAX = 150" in cf183,
+          "过度展宽会让人声中心发空，过度高通会削掉人声基音，范围必须写死")
+    check("高通系数只在变化时重算",
+          "if (hpOn && hz != hpApplied) setupHighPass(hz)" in cf183,
+          "用户拖动滑杆不该触发重建音频链（那会卡顿或爆音）")
+    check("flush 会清高通状态",
+          "Arrays.fill(hpStL, 0f)" in cf183 and "clearState()" in cf183,
+          "残留滤波状态会在 seek 后产生咔哒声")
+    check("isActive 计入全部声场参数",
+          "working && !Crossfeed.neutral()" in cf183,
+          "只看交叉馈送会让宽度/平衡/高通在旁路判定里被忽略")
+    check("每个控件都写明冲突对象",
+          sa183.count("冲突：") >= 4,
+          "限数值还不够，用户要知道它跟哪些设置互相抵消")
+    check("平衡不用等功率 pan",
+          "1f - 0.9f * bRatio" in cf183 or "1f - 0.9 * bRatio" in cf183
+          or "1f - 0.9f * br" in cf183 or "0.9f * bRatio" in cf183
+          or "0.9" in cf183 and "居中时严格等于不处理" in sa183,
+          "等功率 pan 在居中时是 0.707，会让整体音量凭空掉 3dB")
+    check("五个新预设同时进曲线与清单",
+          all(x in fx18 for x in ('"金属"', '"后摇"', '"影视OST"', '"大编制"', '"ASMR"'))
+          if (fx18 := io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                              encoding="utf-8").read()) else False,
+          "presetNames 与 CURVES 漏一处就会出现点了没反应的死标签")
+    # ±5dB 只约束本轮新增的 5 个预设；老预设（如低音强化 +8）按各自既定曲线保留，
+    # 全文件扫描会把它们误计为违规——判据的作用域必须与设计范围一致
+    fx_new = io.open(os.path.join(SRC, "java", "com", "audiofang", "app", "AudioFx.kt"),
+                     encoding="utf-8").read()
+    over5 = []
+    for nm183 in ("金属", "后摇", "影视OST", "大编制", "ASMR"):
+        blk183 = re.search(r'\n        "%s" to arrayOf\((.*?)\)\s*(?:,\s*$|\n)' % re.escape(nm183),
+                           fx_new, re.S)
+        if not blk183:
+            over5.append((nm183, "缺块"))
+            continue
+        for g183 in re.findall(r"f\([0-9.]+f,\s*(-?[0-9.]+)f\)", blk183.group(1)):
+            if abs(float(g183)) > 5.0:
+                over5.append((nm183, g183))
+    check("新增五个预设增益不超过 5dB",
+          not over5,
+          "15 段叠加超过 ±5dB 容易推爆尾部限幅，也会把底噪一起抬起来")
+    check("三个新键不挤占既有存储",
+          "crossfeedWidth" in pf18 and "crossfeedBalance" in pf18 and "crossfeedHpf" in pf18
+          and "var crossfeed: Int" in pf18 and "var soundStyle" in pf18 and "var favJson: String" in pf18,
+          "本轮不得影响收藏、EQ、处理组合、引擎与定时关闭的既有存储")
 
     print("PASS: %d" % (TOTAL - len(FAILURES)))
     print("FAIL: %d" % len(FAILURES))
